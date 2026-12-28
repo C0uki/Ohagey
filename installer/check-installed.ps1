@@ -77,7 +77,8 @@ try {
     $process = Get-Process OhageyEngine -ErrorAction SilentlyContinue | Where-Object { $_.Path -eq $engine }
     Check ($null -ne $process) "the engine is still running"
     if ($process) {
-        $ours = '^(swift|_?Foundation|BlocksRuntime|dispatch|msvcp|vcruntime|vcomp|concrt|ggml|llama)'
+        # A digit after msvcp: msvcp_win.dll is part of Windows, not of VC++.
+        $ours = '^(swift|_?Foundation|BlocksRuntime|dispatch|msvcp\d|vcruntime\d|vcomp|concrt|ggml|llama)'
         $loaded = @($process.Modules | Where-Object ModuleName -match $ours)
         $foreign = @($loaded | Where-Object { -not $_.FileName.StartsWith("$InstallDir\", "OrdinalIgnoreCase") })
         Write-Host "  $($loaded.Count) runtime and backend DLLs loaded"
@@ -93,6 +94,10 @@ try {
     # 0008), so without the models there is nothing to assert here — but it is
     # said out loud, because a silent skip would look like a pass.
     $models = Join-Path $InstallDir "models"
+    # Unlike a network failure, a file that arrived and was thrown away is a
+    # fault: the pinned hash is out of date, or hashing itself is broken.
+    $discarded = @(Get-Content "$models\download.log" -ErrorAction SilentlyContinue | Select-String "hash mismatch")
+    Check ($discarded.Count -eq 0) "no downloaded model was discarded"
     $haveModels = (Test-Path "$models\*.gguf") -and (@(Get-ChildItem $models -Filter "lm_*.marisa").Count -eq 5)
     if ($haveModels) {
         Check ([bool]($output -match "zenzaiUsed: true")) "Zenzai was used"
