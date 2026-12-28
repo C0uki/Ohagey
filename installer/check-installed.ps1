@@ -15,7 +15,10 @@
 # into yours.
 
 [CmdletBinding()]
-param([string]$InstallDir = (Join-Path $env:ProgramFiles "Ohagey"))
+param(
+    [string]$InstallDir = (Join-Path $env:ProgramFiles "Ohagey"),
+    [string]$ScreenshotDir = ""
+)
 
 $ErrorActionPreference = "Stop"
 [Console]::OutputEncoding = [Text.Encoding]::UTF8
@@ -120,28 +123,9 @@ finally {
 }
 
 # ── Settings app ────────────────────────────────────────────────────────────
-#
-# Only that its window opens, on the .NET it brought with it. A machine that
-# has .NET installed would run a build that ships none, so where the runtime
-# was loaded from is again the question.
-Write-Host "`nsettings app"
-$app = Start-Process (Join-Path $InstallDir "OhageySettings.exe") -PassThru
-try {
-    $deadline = (Get-Date).AddSeconds(30)
-    while (-not $app.HasExited -and $app.MainWindowHandle -eq 0 -and (Get-Date) -lt $deadline) {
-        Start-Sleep -Milliseconds 500
-        $app.Refresh()
-    }
-    if ($app.HasExited) { Check $false ("it stays open (exited with 0x{0:X8})" -f $app.ExitCode) }
-    else {
-        Check ($app.MainWindowTitle -ne "") "its window opened ($($app.MainWindowTitle))"
-        $coreclr = ($app.Modules | Where-Object ModuleName -eq "coreclr.dll").FileName
-        Check ([bool]$coreclr -and $coreclr.StartsWith("$InstallDir\", "OrdinalIgnoreCase")) ".NET came from the installation ($coreclr)"
-    }
-}
-finally {
-    if (-not $app.HasExited) { Stop-Process -Id $app.Id -Force }
-}
+Write-Host ""
+& (Join-Path $PSScriptRoot "check-settings-app.ps1") -InstallDir $InstallDir -ScreenshotDir $ScreenshotDir
+Check ($LASTEXITCODE -eq 0) "every page of the settings app opens"
 
 Write-Host "`n$($failures -eq 0 ? 'ALL PASSED' : "FAILED ($failures)")"
 exit ($failures -eq 0 ? 0 : 1)

@@ -65,13 +65,12 @@ public sealed partial class AboutPage : Page
         // the file open, and saying "deleted" over a file that is still there
         // is the wrong answer on a button someone pressed for privacy.
         var deleted = Diagnostics.DeleteLog();
-        if (!deleted)
-        {
-            DiagnosticLogPath.Text =
-                "ログを削除できませんでした。使用中のアプリがある可能性があります。"
-                + $"\n{Diagnostics.LogPath}";
-            return;
-        }
+        DeleteLogResultBar.Severity = deleted ? InfoBarSeverity.Success : InfoBarSeverity.Warning;
+        DeleteLogResultBar.Title = deleted ? "ログを削除しました" : "ログを削除できませんでした";
+        DeleteLogResultBar.Message = deleted
+            ? string.Empty
+            : $"使用中のアプリがある可能性があります。\n{Diagnostics.LogPath}";
+        DeleteLogResultBar.IsOpen = true;
 
         RefreshDiagnostics();
     }
