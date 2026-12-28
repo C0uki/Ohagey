@@ -32,13 +32,14 @@
         </StackPanel>
 
         <!-- A CommandBar because it moves what does not fit into its own
-             overflow menu, which keeps every command reachable at any width. -->
+             overflow menu, which keeps every command reachable at any width.
+             Its commands always sit at its own right edge, so it is the bar
+             that is aligned left, not what is in it. -->
         <CommandBar
             Grid.Row="1"
             DefaultLabelPosition="Right"
             Background="Transparent"
-            HorizontalAlignment="Stretch"
-            HorizontalContentAlignment="Left">
+            HorizontalAlignment="Left">
             <AppBarButton Icon="Add" Label="追加" Click="OnAddClicked" />
             <AppBarButton x:Name="EditButton" Icon="Edit" Label="編集" IsEnabled="False" Click="OnEditClicked" />
             <AppBarButton x:Name="DeleteButton" Icon="Delete" Label="削除" IsEnabled="False" Click="OnDeleteClicked" />
