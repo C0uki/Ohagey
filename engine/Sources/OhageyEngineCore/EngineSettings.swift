@@ -102,9 +102,10 @@ public struct EngineSettings: Sendable, Equatable {
     ///
     /// So the timeout does not save memory in the common case; it decides
     /// whether sandboxed applications work at all, and it decides it silently
-    /// and intermittently. Staying resident is the honest trade: the process is
-    /// small until the first conversion loads the model, and a user who would
-    /// rather have that memory back sets a timeout here.
+    /// and intermittently. Staying resident is the honest trade, and it is not
+    /// a free one: the engine loads the model as soon as it starts rather than
+    /// at the first conversion, so what stays resident is the whole of it. A
+    /// user who would rather have that memory back sets a timeout here.
     public var idleTimeoutSeconds: Int = 0
 
     public init() {}

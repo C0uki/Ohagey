@@ -467,6 +467,16 @@ jobs:
           ./installer/check-installed.ps1 -ScreenshotDir screenshots
           if ($LASTEXITCODE -ne 0) { throw "the installed engine does not work" }
 
+      # 数字を残すだけで、遅くても落とさない。ランナーの速さは一定ではないので、
+      # 比べるなら同じジョブの中で測ること。
+      - name: Conversion latency
+        run: |
+          ./tsf/Ohagey/tools/build-and-run-latency.ps1 -BuildOnly
+          if ($LASTEXITCODE -ne 0) { throw "could not build the latency harness" }
+          $env:OHAGEY_ENGINE_PATH = "$env:ProgramFiles\Ohagey\OhageyEngine.exe"
+          tsf\Ohagey\tools\build\engine-latency.exe
+          if ($LASTEXITCODE -ne 0) { throw "could not measure" }
+
       # 配色はアプリの起動時に決まるので、切り替えて開き直す。
       - name: Open the settings app in dark mode
         run: |

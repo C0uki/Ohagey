@@ -125,7 +125,12 @@ enum OhageyEngineMain {
                         router: router,
                         watchdog: watchdog,
                         log: log
-                    )
+                    ) {
+                        // Only once the pipe exists, so that this can never be
+                        // the reason a client finds no engine. Work the main
+                        // actor does before anyone has asked for a conversion.
+                        Task { @MainActor in await service.warmUp() }
+                    }
                 } catch {
                     // Reaching here means we could not create a pipe instance
                     // at all — no client will ever connect, so staying up would
