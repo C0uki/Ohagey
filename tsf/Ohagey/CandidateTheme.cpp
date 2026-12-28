@@ -76,12 +76,19 @@ namespace Ohagey
         ///
         /// The accent colour is user-chosen and can be anything from navy to
         /// pale yellow, so the selected candidate's colour cannot be a constant.
+        ///
+        /// White wherever it is readable, not whichever ratio is higher. On
+        /// Windows' own blue the two are 4.5 and 4.6, a tie that black won, and
+        /// black on that blue is not what anyone sees elsewhere in the system.
+        /// The slack is for #0078D7, Windows 10's default, which is at 4.499.
         D2D1_COLOR_F ContrastingTextImpl(const D2D1_COLOR_F& background)
         {
-            return ContrastRatioImpl(background, Rgb(0, 0, 0))
-                 > ContrastRatioImpl(background, Rgb(0xFF, 0xFF, 0xFF))
-                ? Rgb(0x00, 0x00, 0x00)
-                : Rgb(0xFF, 0xFF, 0xFF);
+            const D2D1_COLOR_F black = Rgb(0x00, 0x00, 0x00);
+            const D2D1_COLOR_F white = Rgb(0xFF, 0xFF, 0xFF);
+            const float onWhite = ContrastRatioImpl(background, white);
+
+            if (onWhite >= CandidateTheme::kMinimumTextContrast - 0.01f) return white;
+            return ContrastRatioImpl(background, black) > onWhite ? black : white;
         }
 
         /// Moves `accent` until the selected row is visible against the window.

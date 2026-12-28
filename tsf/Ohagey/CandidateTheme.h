@@ -53,7 +53,7 @@ namespace Ohagey
                                                    const D2D1_COLOR_F& background,
                                                    bool darkMode);
 
-        // Black or white, whichever reads better on `background`.
+        // White where that is readable on `background`, otherwise black.
         static D2D1_COLOR_F TextOn(const D2D1_COLOR_F& background);
 
         // The whole appearance for an ordinary theme.

@@ -50,6 +50,7 @@ int main()
         { "near-black  #161616", Rgb(0x16, 0x16, 0x16) },
         { "near-white  #F2F2F2", Rgb(0xF2, 0xF2, 0xF2) },
         { "windows blue #0078D4", Rgb(0x00, 0x78, 0xD4) },
+        { "win 10 blue #0078D7", Rgb(0x00, 0x78, 0xD7) },
         { "pale yellow #FFF4A3", Rgb(0xFF, 0xF4, 0xA3) },
         { "deep navy   #001B3D", Rgb(0x00, 0x1B, 0x3D) },
         { "hot pink    #E3008C", Rgb(0xE3, 0x00, 0x8C) },
@@ -77,9 +78,14 @@ int main()
 
             // ...and the candidate on it has to be readable.
             sprintf_s(label, "%-22s text vs selection    %4.1f:1", accents[i].name, againstText);
-            Check(againstText >= 4.5f, label);
+            Check(againstText >= CandidateTheme::kMinimumTextContrast - 0.01f, label);
         }
     }
+
+    // Black scores a shade higher on these and looks wrong on them.
+    Check(CandidateTheme::TextOn(Rgb(0x00, 0x78, 0xD4)).r > 0.5f, "white on Windows 11's blue");
+    Check(CandidateTheme::TextOn(Rgb(0x00, 0x78, 0xD7)).r > 0.5f, "white on Windows 10's blue");
+    Check(CandidateTheme::TextOn(Rgb(0xFF, 0xF4, 0xA3)).r < 0.5f, "black on pale yellow");
 
     // The rows that are not selected. The number is meant to be quiet, which is
     // not the same as hard to read.
