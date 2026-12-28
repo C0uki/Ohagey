@@ -9,8 +9,6 @@
 ;
 ;   /DGpuBackends      also package backends\cuda and backends\vulkan. Off by
 ;                      default because CUDA alone is 977 MB.
-;   /DSkipSettingsApp  leave the settings app out. For CI, which cannot build
-;                      it — see the comment above its Source line.
 ;   /DSwiftRuntimeDir=<dir>
 ;                      where the Swift runtime DLLs are. Defaults to where the
 ;                      Swift installer puts them; CI passes its own.
@@ -148,27 +146,8 @@ Source: "{#SwiftRuntimeDir}\*.dll"; DestDir: "{app}"; Flags: ignoreversion
 ; a runtime after installation (decision 0016).
 ;
 ; The TFM and RID are part of the path and change with them.
-
-; -- Why this one is behind a define ----------------------------------------
 ;
-; CI compiles this script with /DSkipSettingsApp, and only this entry is
-; excluded. The settings app cannot be built there: `dotnet build` does not
-; produce it, because the PRI generation task WinUI 3 needs ships with Visual
-; Studio rather than with the SDK (docs/local-setup.md). Every other Source
-; here is checked against a real build artefact in CI, which is the point --
-; two of the three paths in this section were wrong the first time anyone ran
-; iscc over them (decision 0033).
-;
-; So this line is the one gap, and it is the one to check by hand after
-; changing the TFM, the RID, or the project layout.
-;
-; Phrased as #ifndef rather than #ifdef on purpose: **the shipping
-; configuration is the one with no defines**. Opting the component *out* takes
-; a deliberate flag, so a release cannot quietly go out without the settings
-; app the way it could if inclusion were the thing to remember to ask for.
-#ifndef SkipSettingsApp
 Source: "..\settings-app\src\Ohagey.Settings\bin\x64\Release\net8.0-windows10.0.19041.0\win-x64\*"; DestDir: "{app}"; Flags: recursesubdirs createallsubdirs ignoreversion
-#endif
 ;
 ; Backend DLLs (decision 0028). The engine picks one at startup via the DLL
 ; search path, so each backend needs its own subdirectory.
@@ -204,12 +183,7 @@ Source: "download-model.ps1"; DestDir: "{app}"; Flags: ignoreversion
 ; be found. The IME itself is reached through Windows' own input-method list,
 ; so nothing else about Ohagey needs a shortcut -- and this one is easy to
 ; forget for exactly that reason.
-;
-; Inside the same #ifndef as the executable: a CI build has no settings app to
-; point at, and a shortcut to a missing file is worse than no shortcut.
-#ifndef SkipSettingsApp
 Name: "{group}\おはぎー 設定"; Filename: "{app}\OhageySettings.exe"; Comment: "おはぎーの変換エンジン・学習・ユーザー辞書の設定"
-#endif
 
 [Dirs]
 ; The models are downloaded after install (decision 0008), so the directory has

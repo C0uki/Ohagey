@@ -287,9 +287,9 @@ clone した fork を指すと `.package(path:)` に切り替わる。
   で切ってあるが、**DLL が自分のビルドを書く1行はスイッチの外**にある —
   「どの窓が古いビルドか」を起動時刻で人間に見分けさせないため
 
-- **CI がインストーラをコンパイルする**(decision 0033 の追記22)。自己検査
-  (`kana-selftest` / `wire-selftest`)も走る。設定アプリだけ
-  `#ifndef SkipSettingsApp` で外す — **出荷構成を define の無い側に置いてある**。
+- **CI が配布物と同じインストーラを組む**(decision 0033 の追記22 / 2026-12-28)。
+  設定アプリの WinUI 本体も CI で建つ。成果物は `installer` ジョブの `ohagey-setup`。
+  自己検査(`kana-selftest` / `wire-selftest`)も走る。
   組んだものを**実際にインストールし、ビルドツリーを消してから変換させる**
   (`installer/check-installed.ps1`、decision 0033 の 2026-12-28 の追記)。
   🔴 **開発機で「インストールして動いた」は証拠にならない** — 辞書はビルドツリー、

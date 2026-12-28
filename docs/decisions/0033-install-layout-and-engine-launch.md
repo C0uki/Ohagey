@@ -1245,6 +1245,9 @@ iscc installer\ohagey.iss                          -> 28.0 MB   (出荷)
 | `vcomp140.dll`(`ggml-cpu.dll` が使う) | `System32` | Zenzai だけが黙って無効になる |
 | TSF DLL の VC++ ランタイム | `System32` | IME が読み込まれない |
 
+設定アプリも同じだった。`SelfContained=false` で、.NET 8 が入っている機械でしか
+開かない。Windows App Runtime は同梱していたのに、その下の .NET を見落としていた。
+
 **「実機でインストールして動いた」は、開発機では証拠にならない。** この決定の
 これまでの確認は、すべてそこで行われていた。
 
@@ -1257,6 +1260,15 @@ iscc installer\ohagey.iss                          -> 28.0 MB   (出荷)
 - **TSF DLL は CRT を静的リンクにした。** 隣に DLL を置く手もあるが、これは
   全アプリに読み込まれる DLL で、ホストが先に読み込んだ `msvcp140.dll` と
   同居することになる。依存を無くすほうが確実である
+
+- **設定アプリは .NET ごと同梱する**(`SelfContained=true`)。インストール後に
+  ランタイムの取得を促す画面は、決定 0016 に反する
+
+### CI が配布物をそのまま組む
+
+設定アプリは CI で建たないとして `/DSkipSettingsApp` で外していたが、足りなかったのは
+Visual Studio の MSBuild だけで、GitHub の Windows ランナーには入っている。define は
+消した。**CI がインストールして確かめるものと、配るものが同じになった。**
 
 ### 予備を取り上げてから試す
 

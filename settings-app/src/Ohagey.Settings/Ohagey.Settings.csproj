@@ -43,7 +43,9 @@
       Self-contained costs disk space in the installer and nothing else.
     -->
     <WindowsAppSDKSelfContained>true</WindowsAppSDKSelfContained>
-    <SelfContained>false</SelfContained>
+    <!-- The same for .NET itself, and for the same reason: without it a machine
+         with no .NET 8 gets a dialog asking to download one (decision 0033). -->
+    <SelfContained>true</SelfContained>
     <!-- The engine and the TSF DLL are x64 (decision 0018); a settings app of
          another architecture would be a second answer to "which build is
          running". -->
