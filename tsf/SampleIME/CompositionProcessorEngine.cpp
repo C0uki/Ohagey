@@ -1077,6 +1077,18 @@ void CCompositionProcessorEngine::SetupPunctuationPair()
 void CCompositionProcessorEngine::InitializeSampleIMECompartment(_In_ ITfThreadMgr *pThreadMgr, TfClientId tfClientId)
 {
 	// set initial mode
+    //
+    // [Ohagey] Open *and* native. The two compartments say the same thing, and
+    // whichever is read last wins: OnActivated runs right after this and calls
+    // ConversionModeCompartmentUpdated, which closes the keyboard when the
+    // conversion mode is not native. Nobody had set it, so every new
+    // application started in A (decision 0033). Written before the open state,
+    // while nothing is listening to either.
+    CCompartment CompartmentConversion(pThreadMgr, tfClientId, GUID_COMPARTMENT_KEYBOARD_INPUTMODE_CONVERSION);
+    DWORD conversionMode = 0;
+    CompartmentConversion._GetCompartmentDWORD(conversionMode);
+    CompartmentConversion._SetCompartmentDWORD(conversionMode | TF_CONVERSIONMODE_NATIVE);
+
     CCompartment CompartmentKeyboardOpen(pThreadMgr, tfClientId, GUID_COMPARTMENT_KEYBOARD_OPENCLOSE);
     CompartmentKeyboardOpen._SetCompartmentBOOL(TRUE);
 
@@ -1144,8 +1156,10 @@ void CCompositionProcessorEngine::ConversionModeCompartmentUpdated(_In_ ITfThrea
         return;
     }
 
+    // [Ohagey] Not FAILED(): a compartment nobody has written answers S_FALSE
+    // with a zero, and zero reads as "alphanumeric". Unset is not a mode.
     DWORD conversionMode = 0;
-    if (FAILED(_pCompartmentConversion->_GetCompartmentDWORD(conversionMode)))
+    if (_pCompartmentConversion->_GetCompartmentDWORD(conversionMode) != S_OK)
     {
         return;
     }
@@ -1283,6 +1297,10 @@ void CCompositionProcessorEngine::KeyboardOpenCompartmentUpdated(_In_ ITfThreadM
             conversionMode &= ~TF_CONVERSIONMODE_NATIVE;
         }
     }
+
+    // [Ohagey] In A the engine is never asked, so neither log says anything and
+    // it looks exactly like an IME that is broken or not selected.
+    Ohagey::Log("mode: open %d, conversion 0x%lX", isOpen ? 1 : 0, conversionMode);
 
     if (conversionMode != conversionModePrev)
     {
