@@ -12,10 +12,8 @@
     <!-- Not in a ScrollView: the list scrolls itself, and inside another
          scroller it would be given unlimited height and build a row for every
          one of up to 10,000 words. -->
-    <Grid Padding="32" RowSpacing="12">
-        <Grid.ColumnDefinitions>
-            <ColumnDefinition Width="*" MaxWidth="800" />
-        </Grid.ColumnDefinitions>
+    <!-- Padding and width as in PageContentStyle, which is for a StackPanel. -->
+    <Grid Padding="32" MaxWidth="800" RowSpacing="12">
         <Grid.RowDefinitions>
             <RowDefinition Height="Auto" />
             <RowDefinition Height="Auto" />
@@ -25,12 +23,12 @@
             <RowDefinition Height="Auto" />
         </Grid.RowDefinitions>
 
-        <StackPanel Grid.Row="0" Spacing="4">
-            <TextBlock Text="ユーザー辞書" Style="{StaticResource TitleTextBlockStyle}" />
+        <StackPanel Grid.Row="0">
+            <TextBlock Text="ユーザー辞書" Style="{StaticResource PageTitleStyle}" />
             <TextBlock
                 Text="変換候補に出したい単語を登録します。ほかの IME で書き出した辞書も取り込めます。"
                 TextWrapping="Wrap"
-                Style="{StaticResource CaptionTextBlockStyle}" />
+                Style="{StaticResource CardDescriptionStyle}" />
         </StackPanel>
 
         <!-- A CommandBar because it moves what does not fit into its own
@@ -68,9 +66,8 @@
 
         <Border
             Grid.Row="4"
-            BorderThickness="1"
-            CornerRadius="{ThemeResource ControlCornerRadius}"
-            BorderBrush="{ThemeResource CardStrokeColorDefaultBrush}">
+            Padding="0"
+            Style="{StaticResource CardStyle}">
             <Grid>
                 <Grid.RowDefinitions>
                     <RowDefinition Height="Auto" />
@@ -129,11 +126,11 @@
                 x:Name="CountText"
                 AutomationProperties.LiveSetting="Polite"
                 TextWrapping="Wrap"
-                Style="{StaticResource CaptionTextBlockStyle}" />
+                Style="{StaticResource CardDescriptionStyle}" />
             <TextBlock
                 Text="Ctrl や Shift を押しながら選ぶと、まとめて削除できます。F2 で編集、Delete で削除です。"
                 TextWrapping="Wrap"
-                Style="{StaticResource CaptionTextBlockStyle}" />
+                Style="{StaticResource CardDescriptionStyle}" />
         </StackPanel>
     </Grid>
 </Page>
