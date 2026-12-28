@@ -4,68 +4,141 @@
     xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml">
 
     <ScrollView>
-        <StackPanel Padding="32" Spacing="20" MaxWidth="720" HorizontalAlignment="Left">
-            <TextBlock Text="変換エンジン" Style="{StaticResource TitleTextBlockStyle}" />
+        <StackPanel Style="{StaticResource PageContentStyle}">
+            <TextBlock Text="変換エンジン" Style="{StaticResource PageTitleStyle}" />
 
-            <StackPanel Spacing="8">
-                <TextBlock Text="推論バックエンド" Style="{StaticResource BodyStrongTextBlockStyle}" />
-                <!-- Items are built in code, not here: which backends exist is a
-                     property of this machine. `iscc /DGpuBackends` decides
-                     whether CUDA and Vulkan were packaged at all, and the
-                     ordinary installer ships CPU alone (decision 0028). Listing
-                     all three unconditionally offers a choice that cannot be
-                     taken — the engine falls back to CPU and records why, but
-                     from the user's side they picked a backend and nothing
-                     happened. -->
-                <ComboBox x:Name="BackendChoice" MinWidth="220" SelectionChanged="OnChanged" />
-                <!-- Decision 0028 asks for this to be said in the UI: the engine
-                     picks its backend from the DLL search path at startup, so a
-                     change here does nothing until it restarts. A user who is
-                     not told concludes the setting is broken. -->
-                <InfoBar
-                    x:Name="RestartNotice"
-                    IsOpen="False"
-                    IsClosable="False"
-                    Severity="Informational"
-                    Title="エンジンの再起動が必要です"
-                    Message="変更した項目は、変換エンジンが次に起動したときから有効になります。" />
+            <Border Style="{StaticResource CardStyle}">
+                <StackPanel Spacing="12">
+                    <Grid ColumnSpacing="16">
+                        <Grid.ColumnDefinitions>
+                            <ColumnDefinition Width="Auto" />
+                            <ColumnDefinition Width="*" />
+                            <ColumnDefinition Width="Auto" />
+                        </Grid.ColumnDefinitions>
+                        <FontIcon Glyph="&#xE950;" Style="{StaticResource CardIconStyle}" />
+                        <StackPanel Grid.Column="1" VerticalAlignment="Center">
+                            <TextBlock Text="推論バックエンド" Style="{StaticResource CardTitleStyle}" />
+                            <TextBlock
+                                Text="ニューラル変換の計算を、どこで行うかを選びます。"
+                                Style="{StaticResource CardDescriptionStyle}" />
+                        </StackPanel>
+                        <!-- Items are built in code, not here: which backends exist is a
+                             property of this machine. `iscc /DGpuBackends` decides
+                             whether CUDA and Vulkan were packaged at all, and the
+                             ordinary installer ships CPU alone (decision 0028). Listing
+                             all three unconditionally offers a choice that cannot be
+                             taken — the engine falls back to CPU and records why, but
+                             from the user's side they picked a backend and nothing
+                             happened.
 
-                <!-- Decision 0028 also asks that a backend which failed to load
-                     and fell back to CPU be visible here. The engine records
-                     what it actually loaded; without this the user has a
-                     setting that says CUDA and a machine that is not using it,
-                     with nothing to connect the two. -->
-                <InfoBar
-                    x:Name="BackendStatusNotice"
-                    IsOpen="True"
-                    IsClosable="False"
-                    Severity="Informational" />
-            </StackPanel>
+                             MaxWidth because an item for a missing backend
+                             carries its reason and is a sentence long. If one is
+                             selected it would otherwise take the whole row. -->
+                        <ComboBox
+                            x:Name="BackendChoice"
+                            Grid.Column="2"
+                            MinWidth="160"
+                            MaxWidth="200"
+                            VerticalAlignment="Center"
+                            AutomationProperties.Name="推論バックエンド"
+                            SelectionChanged="OnChanged" />
+                    </Grid>
 
-            <StackPanel Spacing="8">
-                <TextBlock Text="変換の精度と速さ" Style="{StaticResource BodyStrongTextBlockStyle}" />
-                <TextBlock
-                    Text="1回の変換にかける推論の上限です。大きいほど候補の質は上がりますが、打鍵ごとの待ち時間が伸びます。"
-                    TextWrapping="Wrap"
-                    Style="{StaticResource CaptionTextBlockStyle}" />
-                <!-- Minimum/Maximum/Value are set in code, not here. XAML
-                     assigns attributes in an order it does not promise, and
-                     assigning Minimum="1" while Value is still its default 0
-                     throws: "Failed to assign to property RangeBase.Minimum".
-                     The failure surfaces as a native crash code with no
-                     message, so it is worth not relying on the order. -->
-                <Slider
-                    x:Name="InferenceLimit"
-                    StepFrequency="1"
-                    Width="320"
-                    HorizontalAlignment="Left"
-                    ValueChanged="OnSliderChanged" />
-            </StackPanel>
+                    <!-- Decision 0028 also asks that a backend which failed to load
+                         and fell back to CPU be visible here. The engine records
+                         what it actually loaded; without this the user has a
+                         setting that says CUDA and a machine that is not using it,
+                         with nothing to connect the two.
 
-            <StackPanel Spacing="8">
-                <TextBlock Text="モデル" Style="{StaticResource BodyStrongTextBlockStyle}" />
-                <TextBlock x:Name="ModelStatus" TextWrapping="Wrap" />
-            </StackPanel>
+                         A plain line while all is well. When it is not, the same
+                         words move to the bar below. -->
+                    <StackPanel x:Name="BackendStatusRow" Spacing="12">
+                        <Border Style="{StaticResource CardDividerStyle}" />
+                        <TextBlock x:Name="BackendStatusText" Style="{StaticResource CardDescriptionStyle}" />
+                    </StackPanel>
+                </StackPanel>
+            </Border>
+            <InfoBar
+                x:Name="BackendStatusNotice"
+                IsOpen="False"
+                IsClosable="False"
+                Severity="Warning"
+                Title="選んだバックエンドを使えていません" />
+            <!-- Decision 0028 asks for this to be said in the UI: the engine
+                 picks its backend from the DLL search path at startup, so a
+                 change here does nothing until it restarts. A user who is
+                 not told concludes the setting is broken. -->
+            <InfoBar
+                x:Name="RestartNotice"
+                IsOpen="False"
+                IsClosable="False"
+                Severity="Informational"
+                Title="エンジンの再起動が必要です"
+                Message="バックエンドの変更は、変換エンジンが次に起動したときから有効になります。" />
+
+            <TextBlock Text="ニューラル変換" Style="{StaticResource SectionHeaderStyle}" />
+
+            <Border Style="{StaticResource CardStyle}">
+                <StackPanel Spacing="8">
+                    <Grid ColumnSpacing="16">
+                        <Grid.ColumnDefinitions>
+                            <ColumnDefinition Width="Auto" />
+                            <ColumnDefinition Width="*" />
+                            <ColumnDefinition Width="Auto" />
+                        </Grid.ColumnDefinitions>
+                        <FontIcon Glyph="&#xEC4A;" Style="{StaticResource CardIconStyle}" />
+                        <StackPanel Grid.Column="1" VerticalAlignment="Center">
+                            <TextBlock Text="変換の精度と速さ" Style="{StaticResource CardTitleStyle}" />
+                            <TextBlock
+                                Text="1回の変換にかける推論の上限です。大きいほど候補の質は上がりますが、打鍵ごとの待ち時間が伸びます。"
+                                Style="{StaticResource CardDescriptionStyle}" />
+                        </StackPanel>
+                        <!-- Raw: the slider announces the same number itself. -->
+                        <TextBlock
+                            x:Name="InferenceLimitText"
+                            Grid.Column="2"
+                            VerticalAlignment="Center"
+                            AutomationProperties.AccessibilityView="Raw"
+                            Style="{StaticResource BodyStrongTextBlockStyle}" />
+                    </Grid>
+                    <Grid ColumnSpacing="12">
+                        <Grid.ColumnDefinitions>
+                            <ColumnDefinition Width="Auto" />
+                            <ColumnDefinition Width="*" />
+                            <ColumnDefinition Width="Auto" />
+                        </Grid.ColumnDefinitions>
+                        <TextBlock Text="速さ優先" VerticalAlignment="Center" Style="{StaticResource CardDescriptionStyle}" />
+                        <!-- Minimum/Maximum/Value are set in code, not here. XAML
+                             assigns attributes in an order it does not promise, and
+                             assigning Minimum="1" while Value is still its default 0
+                             throws: "Failed to assign to property RangeBase.Minimum".
+                             The failure surfaces as a native crash code with no
+                             message, so it is worth not relying on the order. -->
+                        <Slider
+                            x:Name="InferenceLimit"
+                            Grid.Column="1"
+                            StepFrequency="1"
+                            VerticalAlignment="Center"
+                            AutomationProperties.Name="1回の変換にかける推論の上限"
+                            ValueChanged="OnSliderChanged" />
+                        <TextBlock Grid.Column="2" Text="精度優先" VerticalAlignment="Center" Style="{StaticResource CardDescriptionStyle}" />
+                    </Grid>
+                </StackPanel>
+            </Border>
+
+            <Border Style="{StaticResource CardStyle}">
+                <Grid ColumnSpacing="16">
+                    <Grid.ColumnDefinitions>
+                        <ColumnDefinition Width="Auto" />
+                        <ColumnDefinition Width="*" />
+                    </Grid.ColumnDefinitions>
+                    <FontIcon Glyph="&#xE7B8;" Style="{StaticResource CardIconStyle}" />
+                    <StackPanel Grid.Column="1" VerticalAlignment="Center">
+                        <TextBlock Text="変換モデル (Zenzai)" Style="{StaticResource CardTitleStyle}" />
+                        <TextBlock x:Name="ModelStatus" Style="{StaticResource CardDescriptionStyle}" />
+                    </StackPanel>
+                </Grid>
+            </Border>
 
             <!-- Decision 0015 chose on-demand launch with an idle exit, and
                  decision 0031 found the case it does not cover: an
@@ -78,38 +151,78 @@
                  It is a setting rather than a removed feature because someone
                  who does not use Store applications is entitled to the memory
                  back. But it is off by default and it says what it costs. -->
-            <StackPanel Spacing="8">
-                <TextBlock Text="エンジンの常駐" Style="{StaticResource BodyStrongTextBlockStyle}" />
-                <TextBlock
-                    Text="変換エンジンは、変換していないあいだも待機しています。終了させるとそのぶんのメモリーは戻りますが、次の変換までに読み込み直しが要ります。"
-                    TextWrapping="Wrap"
-                    Style="{StaticResource CaptionTextBlockStyle}" />
-                <ToggleSwitch
-                    x:Name="IdleExitSwitch"
-                    Header="使っていないあいだは変換エンジンを終了する"
-                    OnContent="オン" OffContent="オフ"
-                    Toggled="OnIdleExitToggled" />
-                <!-- Minimum/Maximum/Value are set in code for the same reason
-                     as the slider above: XAML does not promise an assignment
-                     order, and a range left inconsistent between two of them
-                     throws. -->
-                <NumberBox
-                    x:Name="IdleTimeout"
-                    Header="終了するまでの時間(秒)"
-                    SpinButtonPlacementMode="Compact"
-                    SmallChange="60"
-                    LargeChange="300"
-                    Width="220"
-                    HorizontalAlignment="Left"
-                    ValueChanged="OnIdleTimeoutChanged" />
-                <InfoBar
-                    x:Name="IdleExitNotice"
-                    IsOpen="False"
-                    IsClosable="False"
-                    Severity="Warning"
-                    Title="ストアアプリでは変換が効かなくなることがあります"
-                    Message="Microsoft Store から入れたアプリは、終了した変換エンジンを起動し直せません。文字は入力できるのに変換だけ効かない状態になり、エラーは表示されません。" />
-            </StackPanel>
+            <TextBlock Text="エンジンの常駐" Style="{StaticResource SectionHeaderStyle}" />
+
+            <Border Style="{StaticResource CardStyle}">
+                <StackPanel Spacing="12">
+                    <Grid ColumnSpacing="16">
+                        <Grid.ColumnDefinitions>
+                            <ColumnDefinition Width="Auto" />
+                            <ColumnDefinition Width="*" />
+                            <ColumnDefinition Width="Auto" />
+                        </Grid.ColumnDefinitions>
+                        <FontIcon Glyph="&#xE7E8;" Style="{StaticResource CardIconStyle}" />
+                        <StackPanel Grid.Column="1" VerticalAlignment="Center">
+                            <TextBlock Text="使っていないあいだは変換エンジンを終了する" Style="{StaticResource CardTitleStyle}" />
+                            <TextBlock
+                                Text="オフのときは、変換していないあいだも待機しています。終了させるとそのぶんのメモリーは戻りますが、次の変換までに読み込み直しが要ります。"
+                                Style="{StaticResource CardDescriptionStyle}" />
+                        </StackPanel>
+                        <ToggleSwitch
+                            x:Name="IdleExitSwitch"
+                            Grid.Column="2"
+                            MinWidth="0"
+                            OnContent="オン" OffContent="オフ"
+                            AutomationProperties.Name="使っていないあいだは変換エンジンを終了する"
+                            Toggled="OnIdleExitToggled" />
+                    </Grid>
+
+                    <Border Style="{StaticResource CardDividerStyle}" />
+
+                    <Grid ColumnSpacing="16">
+                        <Grid.ColumnDefinitions>
+                            <ColumnDefinition Width="*" />
+                            <ColumnDefinition Width="Auto" />
+                        </Grid.ColumnDefinitions>
+                        <!-- Indented past the icon above, to read as belonging to
+                             that switch. -->
+                        <TextBlock
+                            Text="終了するまでの時間(秒)"
+                            Margin="36,0,0,0"
+                            VerticalAlignment="Center"
+                            Style="{StaticResource CardTitleStyle}" />
+                        <!-- Minimum/Maximum/Value are set in code for the same reason
+                             as the slider above: XAML does not promise an assignment
+                             order, and a range left inconsistent between two of them
+                             throws. -->
+                        <NumberBox
+                            x:Name="IdleTimeout"
+                            Grid.Column="1"
+                            SpinButtonPlacementMode="Compact"
+                            SmallChange="60"
+                            LargeChange="300"
+                            Width="160"
+                            AutomationProperties.Name="終了するまでの時間(秒)"
+                            ValueChanged="OnIdleTimeoutChanged" />
+                    </Grid>
+                </StackPanel>
+            </Border>
+            <InfoBar
+                x:Name="IdleExitNotice"
+                IsOpen="False"
+                IsClosable="False"
+                Severity="Warning"
+                Title="ストアアプリでは変換が効かなくなることがあります"
+                Message="Microsoft Store から入れたアプリは、終了した変換エンジンを起動し直せません。文字は入力できるのに変換だけ効かない状態になり、エラーは表示されません。" />
+            <!-- Its own bar rather than sharing the one at the top of the page,
+                 which is scrolled out of sight by the time this is changed. -->
+            <InfoBar
+                x:Name="IdleRestartNotice"
+                IsOpen="False"
+                IsClosable="False"
+                Severity="Informational"
+                Title="エンジンの再起動が必要です"
+                Message="常駐の変更は、変換エンジンが次に起動したときから有効になります。" />
         </StackPanel>
     </ScrollView>
 </Page>

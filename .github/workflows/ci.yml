@@ -464,5 +464,21 @@ jobs:
       - name: Convert with the installed engine
         run: |
           Remove-Item -Recurse -Force engine\.build, swift-runtime, backends, settings-app\src\Ohagey.Settings\bin
-          ./installer/check-installed.ps1
+          ./installer/check-installed.ps1 -ScreenshotDir screenshots
           if ($LASTEXITCODE -ne 0) { throw "the installed engine does not work" }
+
+      # 配色はアプリの起動時に決まるので、切り替えて開き直す。
+      - name: Open the settings app in dark mode
+        run: |
+          $key = "HKCU:\Software\Microsoft\Windows\CurrentVersion\Themes\Personalize"
+          New-Item $key -Force -ErrorAction SilentlyContinue | Out-Null
+          Set-ItemProperty $key AppsUseLightTheme 0 -Type DWord
+          ./installer/check-settings-app.ps1 -ScreenshotDir screenshots -Label dark
+          if ($LASTEXITCODE -ne 0) { throw "the settings app does not open in dark mode" }
+
+      # 見た目の良し悪しは CI には判定できない。人が見るための画像。
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: settings-app-screenshots
+          path: screenshots/*.png

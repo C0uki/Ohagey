@@ -17,7 +17,7 @@
 ## 構成
 
 ```
-src/Ohagey.Settings.Core/     UI に依存しないロジック(単体テスト 54件)
+src/Ohagey.Settings.Core/     UI に依存しないロジック(単体テスト)
 src/Ohagey.Settings/          WinUI 3 の画面
 tests/Ohagey.Settings.Core.Tests/
 ```

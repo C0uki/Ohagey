@@ -3,23 +3,72 @@
     xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
     xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml">
 
-    <!-- No muxc: alias. In WinUI 3 the default XAML namespace already maps to
-         Microsoft.UI.Xaml.Controls; declaring it a second time is a WinUI 2 /
-         UWP idiom and does not belong here. -->
-    <NavigationView
-        x:Name="Navigation"
-        PaneDisplayMode="Left"
-        IsBackButtonVisible="Collapsed"
-        IsSettingsVisible="False"
-        SelectionChanged="OnSectionChanged">
+    <!-- The background is what shows where Mica does not exist (Windows 10).
+         MainWindow.xaml.cs removes it where Mica does. -->
+    <Grid x:Name="Root" Background="{ThemeResource ApplicationPageBackgroundThemeBrush}">
+        <Grid.RowDefinitions>
+            <RowDefinition Height="Auto" />
+            <RowDefinition Height="*" />
+        </Grid.RowDefinitions>
 
-        <NavigationView.MenuItems>
-            <NavigationViewItem Content="変換エンジン" Tag="backend" />
-            <NavigationViewItem Content="学習" Tag="learning" />
-            <NavigationViewItem Content="ユーザー辞書" Tag="dictionary" />
-            <NavigationViewItem Content="このソフトウェアについて" Tag="about" />
-        </NavigationView.MenuItems>
+        <!-- 48 is the height of the "tall" caption buttons it sits beside. -->
+        <Grid x:Name="AppTitleBar" Height="48">
+            <TextBlock
+                Text="おはぎー 設定"
+                Margin="16,0,0,0"
+                VerticalAlignment="Center"
+                Style="{StaticResource CaptionTextBlockStyle}" />
+        </Grid>
 
-        <Frame x:Name="ContentFrame" />
-    </NavigationView>
+        <!-- No muxc: alias. In WinUI 3 the default XAML namespace already maps to
+             Microsoft.UI.Xaml.Controls; declaring it a second time is a WinUI 2 /
+             UWP idiom and does not belong here.
+
+             CompactModeThresholdWidth 0 means the pane never goes away
+             entirely: a narrow window keeps the rail of icons. Below the
+             default threshold the pane would collapse into a menu button that
+             floats over the page, on top of its title. -->
+        <NavigationView
+            x:Name="Navigation"
+            Grid.Row="1"
+            PaneDisplayMode="Auto"
+            CompactModeThresholdWidth="0"
+            ExpandedModeThresholdWidth="840"
+            OpenPaneLength="260"
+            IsBackButtonVisible="Collapsed"
+            IsSettingsVisible="False"
+            IsTitleBarAutoPaddingEnabled="False"
+            SelectionChanged="OnSectionChanged">
+
+            <!-- Glyphs that Segoe MDL2 Assets has too: Windows 10 has no Segoe
+                 Fluent Icons, and a missing glyph is drawn as an empty box. -->
+            <NavigationView.MenuItems>
+                <NavigationViewItem Content="変換エンジン" Tag="backend">
+                    <NavigationViewItem.Icon>
+                        <FontIcon Glyph="&#xE950;" />
+                    </NavigationViewItem.Icon>
+                </NavigationViewItem>
+                <NavigationViewItem Content="学習" Tag="learning">
+                    <NavigationViewItem.Icon>
+                        <FontIcon Glyph="&#xE7BE;" />
+                    </NavigationViewItem.Icon>
+                </NavigationViewItem>
+                <NavigationViewItem Content="ユーザー辞書" Tag="dictionary">
+                    <NavigationViewItem.Icon>
+                        <FontIcon Glyph="&#xE82D;" />
+                    </NavigationViewItem.Icon>
+                </NavigationViewItem>
+            </NavigationView.MenuItems>
+
+            <NavigationView.FooterMenuItems>
+                <NavigationViewItem Content="このソフトウェアについて" Tag="about">
+                    <NavigationViewItem.Icon>
+                        <FontIcon Glyph="&#xE946;" />
+                    </NavigationViewItem.Icon>
+                </NavigationViewItem>
+            </NavigationView.FooterMenuItems>
+
+            <Frame x:Name="ContentFrame" />
+        </NavigationView>
+    </Grid>
 </Window>

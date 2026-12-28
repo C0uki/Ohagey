@@ -1,4 +1,5 @@
 using Microsoft.UI.Xaml;
+using Microsoft.UI.Xaml.Automation;
 using Microsoft.UI.Xaml.Controls;
 using Ohagey.Settings.Core;
 using Windows.Storage.Pickers;
@@ -41,9 +42,9 @@ public sealed partial class LearningPage : Page
     {
         PersonalizationSwitch.IsEnabled = settings.LearningEnabled;
         AlphaChoice.IsEnabled = settings.PersonalizationActive;
-        PersonalizationNote.Text = settings.LearningEnabled
-            ? "確定した語句を控えて学習し直します。切ると、その控えも消えます。"
-            : "学習がオフのあいだは使えません。";
+        PersonalizationNote.Visibility = settings.LearningEnabled
+            ? Visibility.Collapsed
+            : Visibility.Visible;
         // Only while personalisation is actually on. With the switch off the
         // choice is disabled and its value means nothing, so the notice would
         // be answering a question nobody asked.
@@ -67,16 +68,14 @@ public sealed partial class LearningPage : Page
     /// </remarks>
     private void ShowBaseModelStatus(EngineSettings settings)
     {
-        var installed = ModelState.IsBaseLanguageModelInstalled;
         var wanted = settings.PersonalizationActive;
+        var warn = wanted && !ModelState.IsBaseLanguageModelInstalled;
+        var message = ModelState.DescribeBaseLanguageModel(wanted);
 
-        BaseModelNotice.Title = installed
-            ? "個人化用のモデル"
-            : wanted ? "個人化は動作しません" : "個人化用のモデルがありません";
-        BaseModelNotice.Message = ModelState.DescribeBaseLanguageModel(wanted);
-        BaseModelNotice.Severity = !installed && wanted
-            ? InfoBarSeverity.Warning
-            : InfoBarSeverity.Informational;
+        BaseModelStatus.Text = message;
+        BaseModelCard.Visibility = warn ? Visibility.Collapsed : Visibility.Visible;
+        BaseModelNotice.Message = message;
+        BaseModelNotice.IsOpen = warn;
     }
 
     /// <summary>The three settings anyone has measured (decision 0034).</summary>
@@ -110,23 +109,44 @@ public sealed partial class LearningPage : Page
         var index = 0;
         foreach (var choice in AlphaChoices)
         {
-            AlphaChoice.Items.Add(new RadioButton { Content = AlphaLabel(choice), Tag = choice });
+            var (name, effect) = AlphaLabel(choice);
+            AlphaChoice.Items.Add(AlphaItem(choice, name, effect));
             if (choice == percent) AlphaChoice.SelectedIndex = index;
             index++;
         }
 
         if (!AlphaChoices.Contains(percent))
         {
-            AlphaChoice.Items.Add(new RadioButton
-            {
-                Content = $"そのほか ({percent}%) — 手動で設定された値です",
-                Tag = percent,
-            });
+            AlphaChoice.Items.Add(
+                AlphaItem(percent, $"そのほか ({percent}%)", "手動で設定された値です。"));
             AlphaChoice.SelectedIndex = index;
         }
     }
 
-    private static string AlphaLabel(int percent) => percent switch
+    /// <summary>One row: a name, and under it what choosing it does.</summary>
+    /// <remarks>
+    /// Text blocks rather than one string, because a RadioButton does not wrap a
+    /// string and these sentences are wider than a narrow window. An element as
+    /// content gives a screen reader nothing to read, hence the explicit name.
+    /// </remarks>
+    private static RadioButton AlphaItem(int percent, string name, string effect)
+    {
+        var text = new StackPanel();
+        text.Children.Add(new TextBlock { Text = name, TextWrapping = TextWrapping.Wrap });
+        // Caption, not the cards' description style: that one fixes its own
+        // colour, and this has to dim with the row when the choice is disabled.
+        text.Children.Add(new TextBlock
+        {
+            Text = effect,
+            Style = (Style)Application.Current.Resources["CaptionTextBlockStyle"],
+        });
+
+        var item = new RadioButton { Content = text, Tag = percent };
+        AutomationProperties.SetName(item, $"{name} {effect}");
+        return item;
+    }
+
+    private static (string Name, string Effect) AlphaLabel(int percent) => percent switch
     {
         // Measured on 2026-08-28, after this label first said "does not promote
         // at all": that was true of the old measurement and is not true now.
@@ -134,11 +154,11 @@ public sealed partial class LearningPage : Page
         // the strength of the signal -- 40 lines of a phrase are promoted at
         // 50%, 10 lines of the same phrase are not (decision 0034). So "weak"
         // means "needs more of the same writing", not "does nothing".
-        50 => "弱 (50%) — よく書く言い回しなら上がります。材料が少ないと上がりません",
-        100 => "標準 (100%) — 学習した語が候補の上位に来ます",
+        50 => ("弱 (50%)", "よく書く言い回しなら上がります。材料が少ないと上がりません。"),
+        100 => ("標準 (100%)", "学習した語が候補の上位に来ます。"),
         // Allowed by the schema and offered by azooKey-Desktop, but nobody has
         // measured it here. Saying so is cheaper than implying it was.
-        _ => "強 (150%) — もっとも強く反映します(おはぎーでは未測定です)",
+        _ => ("強 (150%)", "もっとも強く反映します(おはぎーでは未測定です)。"),
     };
 
     private void OnToggled(object sender, RoutedEventArgs e) => Save();
@@ -149,7 +169,8 @@ public sealed partial class LearningPage : Page
     {
         if (_loading) return;
 
-        var updated = _store.Read() with
+        var stored = _store.Read();
+        var updated = stored with
         {
             LearningEnabled = LearningSwitch.IsOn,
             PersonalizationEnabled = PersonalizationSwitch.IsOn,
@@ -157,10 +178,13 @@ public sealed partial class LearningPage : Page
             // RadioButtons briefly report no selection while their items are
             // being replaced, and taking that as a value would overwrite a
             // deliberate setting with 100 for nobody's reason.
-            PersonalizationAlphaPercent = SelectedAlpha() ?? _store.Read().PersonalizationAlphaPercent,
+            PersonalizationAlphaPercent = SelectedAlpha() ?? stored.PersonalizationAlphaPercent,
         };
 
-        _store.Write(updated);
+        // Controls can report a selection or a value while they are being laid
+        // out, after _loading has been cleared. Nothing has changed then, and
+        // opening a page must not write a key that was not there.
+        if (updated != stored) _store.Write(updated);
         ApplyDependency(updated);
     }
 

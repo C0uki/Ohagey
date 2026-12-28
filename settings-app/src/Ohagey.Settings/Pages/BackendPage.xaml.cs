@@ -30,6 +30,7 @@ public sealed partial class BackendPage : Page
         InferenceLimit.Maximum = SettingsSchema.MaximumInferenceLimit;
         InferenceLimit.Minimum = SettingsSchema.MinimumInferenceLimit;
         InferenceLimit.Value = _loaded.ZenzaiInferenceLimit;
+        ShowInferenceLimit();
         // Same ordering rule as the slider, for the same reason.
         IdleTimeout.Maximum = SettingsSchema.MaximumIdleTimeoutSeconds;
         // Not the schema minimum: zero is how the setting is switched off, and
@@ -103,7 +104,9 @@ public sealed partial class BackendPage : Page
     ///
     /// Severity is raised only when the engine is not doing what was asked. A
     /// warning on the ordinary case would train the user to ignore it, which is
-    /// the opposite of what decision 0028 wants from this line.
+    /// the opposite of what decision 0028 wants from this line. So the ordinary
+    /// case is a line of text inside the card, and the bar opens only for the
+    /// other one.
     /// </remarks>
     private void ShowBackendStatus(Backend selected)
     {
@@ -114,21 +117,30 @@ public sealed partial class BackendPage : Page
         // time the engine starts.
         var absence = BackendAvailability.ExplainAbsence(selected);
 
-        BackendStatusNotice.Message = absence is null
+        var message = absence is null
             ? BackendState.Describe(status, selected)
             : $"{BackendAvailability.Name(selected)} はこの端末にありません。{absence}\n"
               + BackendState.Describe(status, selected);
 
-        BackendStatusNotice.Severity =
-            absence is not null
-            || (status is not null && status.Requested == selected && !status.IsHonoringRequest)
-                ? InfoBarSeverity.Warning
-                : InfoBarSeverity.Informational;
+        var warn = absence is not null
+            || (status is not null && status.Requested == selected && !status.IsHonoringRequest);
+
+        BackendStatusText.Text = message;
+        BackendStatusRow.Visibility = warn ? Visibility.Collapsed : Visibility.Visible;
+        BackendStatusNotice.Message = message;
+        BackendStatusNotice.IsOpen = warn;
     }
+
+    private void ShowInferenceLimit() =>
+        InferenceLimitText.Text = ((int)InferenceLimit.Value).ToString();
 
     private void OnChanged(object sender, SelectionChangedEventArgs e) => Save();
 
-    private void OnSliderChanged(object sender, RangeBaseValueChangedEventArgs e) => Save();
+    private void OnSliderChanged(object sender, RangeBaseValueChangedEventArgs e)
+    {
+        ShowInferenceLimit();
+        Save();
+    }
 
     private void OnIdleExitToggled(object sender, RoutedEventArgs e)
     {
@@ -161,11 +173,17 @@ public sealed partial class BackendPage : Page
                 : 0,
         };
 
-        _store.Write(updated);
+        // Controls can report a selection or a value while they are being laid
+        // out, after _loading has been cleared. Nothing has changed then, and
+        // opening a page must not write a key that was not there.
+        if (updated != _store.Read()) _store.Write(updated);
+
         // Compared against what was on disk when this page opened, not against
         // the last keystroke: dragging the slider back to where it started
         // should stop claiming a restart is needed.
-        RestartNotice.IsOpen = updated.SettingsRequiringRestart(_loaded).Count > 0;
+        var restart = updated.SettingsRequiringRestart(_loaded);
+        RestartNotice.IsOpen = restart.Contains(SettingsSchema.Backend);
+        IdleRestartNotice.IsOpen = restart.Contains(SettingsSchema.IdleTimeoutSeconds);
         ShowBackendStatus(updated.Backend);
     }
 }
