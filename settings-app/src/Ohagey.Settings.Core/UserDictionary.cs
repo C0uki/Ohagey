@@ -58,7 +58,10 @@ public static class PartsOfSpeech
         _ => "noun",
     };
 
-    public static PartOfSpeech FromKey(string? key) => key?.Trim().ToLowerInvariant() switch
+    public static PartOfSpeech FromKey(string? key) => TryFromKey(key) ?? Fallback;
+
+    /// <summary>Null for a name this build does not know.</summary>
+    public static PartOfSpeech? TryFromKey(string? key) => key?.Trim().ToLowerInvariant() switch
     {
         "noun" => PartOfSpeech.Noun,
         "propernoun" => PartOfSpeech.ProperNoun,
@@ -68,7 +71,7 @@ public static class PartsOfSpeech
         "organization" => PartOfSpeech.Organization,
         "placename" => PartOfSpeech.PlaceName,
         "symbol" => PartOfSpeech.Symbol,
-        _ => Fallback,
+        _ => null,
     };
 
     /// <summary>What the UI shows. Japanese, because the users are.</summary>
@@ -148,6 +151,29 @@ public static class UserDictionary
         _ => string.Empty,
     };
 
+    /// <summary>What to tell the user when an edit did not happen.</summary>
+    public static string Describe(UserDictionaryEdit outcome) => outcome switch
+    {
+        UserDictionaryEdit.Full => $"ユーザー辞書がいっぱいです({MaximumEntries:N0} 語まで)。",
+        UserDictionaryEdit.NotFound =>
+            "この単語は、開いているあいだに削除されたか変更されました。閉じて、もう一度選んでください。",
+        _ => string.Empty,
+    };
+
+    /// <summary>
+    /// What to tell the user about a failure to read or write, or null for an
+    /// exception that is not one.
+    /// </summary>
+    public static string? Explain(Exception exception) => exception switch
+    {
+        // Thrown here, with a message written for the user.
+        InvalidDataException or DictionaryExportException => exception.Message,
+        UnauthorizedAccessException => "ファイルへのアクセスが許可されていません。",
+        IOException => "ファイルを読み書きできませんでした。"
+            + "ほかのアプリが使用中か、ディスクの空きが足りない可能性があります。",
+        _ => null,
+    };
+
     /// <summary>Hiragana, katakana, the長音 mark and the kana middle dot.</summary>
     /// <remarks>
     /// The converter looks entries up by their kana reading, so anything
@@ -167,73 +193,96 @@ public static class UserDictionary
         return true;
     }
 
+    /// <summary>The reading in hiragana, whichever kana it was given in.</summary>
+    /// <remarks>
+    /// Half-width katakana first, because its voiced marks are separate
+    /// characters (ｶﾞ) that only NFKC puts back together. ヷ and its three
+    /// companions have no hiragana and stay as they are, which the format
+    /// allows. Anything that is not kana is left for <see cref="Validate"/> to
+    /// refuse.
+    /// </remarks>
+    public static string NormalizeReading(string reading)
+    {
+        // The spacing voiced marks decompose to a space and a mark under NFKC.
+        var folded = FoldWidth(reading.Trim().Replace('゛', '\u3099').Replace('゜', '\u309A'));
+        return ToHiragana(folded);
+    }
+
+    /// <summary>Entries whose reading or word contains the text.</summary>
+    /// <remarks>
+    /// Kana type, width and case are ignored: someone looking for a word does
+    /// not remember which of those it was registered with.
+    /// </remarks>
+    public static IReadOnlyList<UserDictionaryEntry> Filter(
+        IReadOnlyList<UserDictionaryEntry> entries, string query)
+    {
+        var wanted = FoldForSearch(query);
+        if (wanted.Length == 0) return entries;
+        return entries
+            .Where(entry => FoldForSearch(entry.Reading).Contains(wanted, StringComparison.Ordinal)
+                || FoldForSearch(entry.Word).Contains(wanted, StringComparison.Ordinal))
+            .ToList();
+    }
+
+    private static string FoldForSearch(string text) =>
+        ToHiragana(FoldWidth(text.Trim())).ToLowerInvariant();
+
+    internal static string FoldWidth(string text)
+    {
+        try
+        {
+            return text.Normalize(NormalizationForm.FormKC);
+        }
+        catch (ArgumentException)
+        {
+            // Half a surrogate pair, which has no normal form.
+            return text;
+        }
+    }
+
+    private static string ToHiragana(string text) => string.Create(text.Length, text, (span, source) =>
+    {
+        for (var i = 0; i < span.Length; i++)
+        {
+            var c = source[i];
+            span[i] = c is >= 'ァ' and <= 'ヶ' ? (char)(c - 0x60) : c;
+        }
+    });
+
     // ── Reading ─────────────────────────────────────────────────────────────
 
     /// <summary>Entries read from the file's contents, and the lines that could not be read.</summary>
-    /// <remarks>
-    /// Never throws and never gives up on the file. Losing one hand-edited line
-    /// should not cost someone every word they ever registered.
-    /// </remarks>
-    public static (List<UserDictionaryEntry> Entries, List<int> SkippedLines) Parse(string contents)
+    public static (IReadOnlyList<UserDictionaryEntry> Entries, IReadOnlyList<int> SkippedLines) Parse(string contents)
     {
-        var entries = new List<UserDictionaryEntry>();
-        var skipped = new List<int>();
-        var seen = new HashSet<string>(StringComparer.Ordinal);
-
-        var lines = contents.Split('\n');
-        for (var i = 0; i < lines.Length; i++)
-        {
-            var line = lines[i].TrimEnd('\r').Trim();
-            // Blank lines and comments — the version header is one of these.
-            if (line.Length == 0 || line.StartsWith('#')) continue;
-
-            var fields = line.Split('\t');
-            if (fields.Length < 2)
-            {
-                skipped.Add(i + 1);
-                continue;
-            }
-
-            var entry = new UserDictionaryEntry(
-                fields[0].Trim(),
-                fields[1].Trim(),
-                // Extra fields are a later format this build does not
-                // understand; reading the ones it knows beats refusing the line.
-                fields.Length > 2 ? PartsOfSpeech.FromKey(fields[2]) : PartsOfSpeech.Fallback);
-
-            if (Validate(entry) != UserDictionaryProblem.None)
-            {
-                skipped.Add(i + 1);
-                continue;
-            }
-
-            // Keyed by reading *and* word: one reading with several words is
-            // exactly what a user dictionary is for, so only an exact repeat
-            // is a duplicate.
-            if (!seen.Add($"{entry.Reading}\t{entry.Word}")) continue;
-
-            entries.Add(entry);
-            if (entries.Count >= MaximumEntries) break;
-        }
-
-        return (entries, skipped);
+        var document = UserDictionaryDocument.Parse(contents);
+        return (document.Entries, document.SkippedLines);
     }
 
-    // ── Writing ─────────────────────────────────────────────────────────────
+    /// <summary>Every character Swift's <c>Character.isNewline</c> accepts.</summary>
+    /// <remarks>
+    /// The engine splits on that property, so splitting on fewer here would make
+    /// the two disagree about where a word ends.
+    /// </remarks>
+    private const string Newlines = "\n\v\f\r\u0085\u2028\u2029";
 
-    /// <summary>Renders entries as the file's contents.</summary>
-    public static string Serialize(IEnumerable<UserDictionaryEntry> entries)
+    /// <summary>Lines with the newline that ended each, so they can be put back.</summary>
+    internal static IEnumerable<(string Text, string Ending)> SplitLines(string contents)
     {
-        var builder = new StringBuilder();
-        builder.Append(Header).Append('\n');
-        foreach (var entry in entries)
+        var start = 0;
+        while (start < contents.Length)
         {
-            builder
-                .Append(Sanitize(entry.Reading)).Append('\t')
-                .Append(Sanitize(entry.Word)).Append('\t')
-                .Append(entry.PartOfSpeech.ToKey()).Append('\n');
+            var length = contents.AsSpan(start).IndexOfAny(Newlines);
+            if (length < 0)
+            {
+                yield return (contents[start..], string.Empty);
+                yield break;
+            }
+
+            var end = start + length;
+            var next = contents.AsSpan(end).StartsWith("\r\n") ? end + 2 : end + 1;
+            yield return (contents[start..end], contents[end..next]);
+            start = next;
         }
-        return builder.ToString();
     }
 
     /// <summary>
@@ -245,50 +294,153 @@ public static class UserDictionary
     /// hand-editor has to know, and neither a tab nor a newline belongs in a
     /// reading or a word.
     /// </remarks>
-    public static string Sanitize(string field) => field
-        .Replace('\t', ' ')
-        .Replace('\r', ' ')
-        .Replace('\n', ' ')
-        .Trim();
+    public static string Sanitize(string field)
+    {
+        var builder = new StringBuilder(field);
+        builder.Replace('\t', ' ');
+        foreach (var newline in Newlines) builder.Replace(newline, ' ');
+        return builder.ToString().Trim();
+    }
 }
 
-/// <summary>Reads and writes the dictionary file.</summary>
+/// <summary>Reads and edits the dictionary file.</summary>
 public interface IUserDictionaryStore
 {
-    (List<UserDictionaryEntry> Entries, List<int> SkippedLines) Read();
-    void Write(IEnumerable<UserDictionaryEntry> entries);
+    /// <exception cref="InvalidDataException">The file is not text this format allows.</exception>
+    UserDictionaryDocument Read();
+
+    /// <summary>Applies a change to the file as it is now, not as it was last read.</summary>
+    /// <remarks>
+    /// The engine also writes this file, when a word is registered while typing
+    /// (decision 0036), so a page that has been open for a while holds an old
+    /// copy. <paramref name="change"/> may be called more than once and must
+    /// only touch the document it is given.
+    /// </remarks>
+    /// <exception cref="InvalidDataException">The file is not text this format allows.</exception>
+    T Edit<T>(Func<UserDictionaryDocument, T> change);
 }
 
 public sealed class FileUserDictionaryStore : IUserDictionaryStore
 {
+    private const int MaximumAttempts = 5;
+
     private readonly string _path;
 
     public FileUserDictionaryStore(string? path = null) => _path = path ?? UserDictionary.FilePath;
 
-    public (List<UserDictionaryEntry> Entries, List<int> SkippedLines) Read()
+    public UserDictionaryDocument Read() => UserDictionaryDocument.Parse(Decode(ReadBytes()));
+
+    /// <remarks>
+    /// Replaced atomically. The engine re-reads this whenever its timestamp
+    /// changes (decision 0036), so it can read at any moment. A partial write
+    /// would parse — as a dictionary with the user's later words missing, which
+    /// looks exactly like having lost them.
+    /// </remarks>
+    public T Edit<T>(Func<UserDictionaryDocument, T> change)
     {
-        if (!File.Exists(_path)) return (new List<UserDictionaryEntry>(), new List<int>());
-        return UserDictionary.Parse(File.ReadAllText(_path, Encoding.UTF8));
+        for (var attempt = 1; ; attempt++)
+        {
+            try
+            {
+                var before = ReadBytes();
+                var document = UserDictionaryDocument.Parse(Decode(before));
+                var result = change(document);
+
+                // Untouched when there is nothing to say: a new timestamp makes
+                // the engine reload.
+                if (!document.IsChanged) return result;
+
+                // No BOM: the engine reads this as plain UTF-8 and a BOM would
+                // land in the first line, which is the version header.
+                var after = new UTF8Encoding(false).GetBytes(document.ToString());
+                AtomicFile.Write(_path, after, () =>
+                {
+                    // Narrows the race with the engine to the moment of the
+                    // rename. Closing it would need a lock both sides take.
+                    if (!ReadBytes().AsSpan().SequenceEqual(before))
+                    {
+                        throw new IOException("The user dictionary changed while it was being edited.");
+                    }
+                });
+                return result;
+            }
+            catch (IOException) when (attempt < MaximumAttempts)
+            {
+                // Changed underneath, or open in the engine for a moment. Both
+                // are cured by starting again from what is there now.
+                Thread.Sleep(20 * attempt);
+            }
+        }
     }
 
-    /// <summary>Writes the file, replacing it atomically.</summary>
-    /// <remarks>
-    /// The engine re-reads this whenever its timestamp changes (decision 0036),
-    /// so it can read at any moment. A partial write would parse — as a
-    /// dictionary with the user's later words missing, which looks exactly like
-    /// having lost them.
-    /// </remarks>
-    public void Write(IEnumerable<UserDictionaryEntry> entries)
+    private byte[] ReadBytes()
     {
-        var directory = Path.GetDirectoryName(_path);
+        try
+        {
+            return File.ReadAllBytes(_path);
+        }
+        catch (Exception e) when (e is FileNotFoundException or DirectoryNotFoundException)
+        {
+            return Array.Empty<byte>();
+        }
+    }
+
+    /// <remarks>
+    /// Strict, because this text is written back. Decoding a Shift_JIS file
+    /// leniently would turn every word in it into U+FFFD and the next edit would
+    /// save that. The engine cannot read such a file either.
+    /// </remarks>
+    private string Decode(byte[] bytes)
+    {
+        try
+        {
+            using var reader = new StreamReader(
+                new MemoryStream(bytes),
+                new UTF8Encoding(false, throwOnInvalidBytes: true),
+                detectEncodingFromByteOrderMarks: true);
+            return reader.ReadToEnd();
+        }
+        catch (DecoderFallbackException e)
+        {
+            throw new InvalidDataException(
+                "ユーザー辞書のファイルが UTF-8 ではないため、単語を失わないように読み書きをやめました。"
+                + "UTF-8 で保存し直すか、別の場所へ移してから「取り込む」で読み込んでください。\n"
+                + _path,
+                e);
+        }
+    }
+}
+
+/// <summary>Whole-file writes that either happen or do not.</summary>
+internal static class AtomicFile
+{
+    /// <param name="beforeReplacing">Last chance to call it off, by throwing.</param>
+    public static void Write(string path, byte[] contents, Action? beforeReplacing = null)
+    {
+        var directory = Path.GetDirectoryName(path);
         if (!string.IsNullOrEmpty(directory)) Directory.CreateDirectory(directory);
 
-        var temporary = _path + ".tmp";
-        // No BOM: the engine reads this as plain UTF-8 and a BOM would land in
-        // the first line, which is the version header.
-        File.WriteAllText(temporary, UserDictionary.Serialize(entries), new UTF8Encoding(false));
+        // Unique, so that two copies of the settings app do not write through
+        // each other's staging file.
+        var temporary = $"{path}.{Guid.NewGuid():N}.tmp";
+        try
+        {
+            using (var stream = new FileStream(temporary, FileMode.CreateNew, FileAccess.Write))
+            {
+                stream.Write(contents);
+                // To the disk, not only to the cache: the rename can survive a
+                // power cut that the data does not.
+                stream.Flush(flushToDisk: true);
+            }
 
-        if (File.Exists(_path)) File.Replace(temporary, _path, destinationBackupFileName: null);
-        else File.Move(temporary, _path);
+            beforeReplacing?.Invoke();
+            if (File.Exists(path)) File.Replace(temporary, path, destinationBackupFileName: null);
+            else File.Move(temporary, path);
+        }
+        finally
+        {
+            try { File.Delete(temporary); }
+            catch (Exception e) when (e is IOException or UnauthorizedAccessException) { }
+        }
     }
 }

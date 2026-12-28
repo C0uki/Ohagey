@@ -4,18 +4,34 @@
     xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml">
 
     <ScrollView>
-        <StackPanel Padding="32" Spacing="20" MaxWidth="720" HorizontalAlignment="Left">
-            <TextBlock Text="学習" Style="{StaticResource TitleTextBlockStyle}" />
+        <StackPanel Style="{StaticResource PageContentStyle}">
+            <TextBlock Text="学習" Style="{StaticResource PageTitleStyle}" />
 
-            <ToggleSwitch
-                x:Name="LearningSwitch"
-                Header="入力した内容から学習する"
-                OnContent="オン" OffContent="オフ"
-                Toggled="OnToggled" />
-            <TextBlock
-                Text="確定した候補を覚え、次回から選びやすくします。共有のパソコンでは切っておけます。"
-                TextWrapping="Wrap"
-                Style="{StaticResource CaptionTextBlockStyle}" />
+            <Border Style="{StaticResource CardStyle}">
+                <Grid ColumnSpacing="16">
+                    <Grid.ColumnDefinitions>
+                        <ColumnDefinition Width="Auto" />
+                        <ColumnDefinition Width="*" />
+                        <ColumnDefinition Width="Auto" />
+                    </Grid.ColumnDefinitions>
+                    <FontIcon Glyph="&#xE7BE;" Style="{StaticResource CardIconStyle}" />
+                    <StackPanel Grid.Column="1" VerticalAlignment="Center">
+                        <TextBlock Text="入力した内容から学習する" Style="{StaticResource CardTitleStyle}" />
+                        <TextBlock
+                            Text="確定した候補を覚え、次回から選びやすくします。共有のパソコンでは切っておけます。"
+                            Style="{StaticResource CardDescriptionStyle}" />
+                    </StackPanel>
+                    <ToggleSwitch
+                        x:Name="LearningSwitch"
+                        Grid.Column="2"
+                        MinWidth="0"
+                        OnContent="オン" OffContent="オフ"
+                        AutomationProperties.Name="入力した内容から学習する"
+                        Toggled="OnToggled" />
+                </Grid>
+            </Border>
+
+            <TextBlock Text="候補順への反映" Style="{StaticResource SectionHeaderStyle}" />
 
             <!-- On by default since the base language model ships
                  (decision 0034). It was off for a month because confirming
@@ -23,76 +39,119 @@
                  conversions — which turned out to be how the personal model
                  was built, not the feature.
 
-                 The bar below is informational rather than a warning: there
+                 The description is plain text rather than a warning: there
                  is no longer a trade to warn about, but the switch does
                  decide whether a readable record of what was typed exists on
                  disk, and that is worth saying where the switch is. -->
-            <ToggleSwitch
-                x:Name="PersonalizationSwitch"
-                Header="学習をニューラル変換の候補順にも反映する"
-                OnContent="オン" OffContent="オフ"
-                Toggled="OnToggled" />
-            <InfoBar
-                IsOpen="True"
-                IsClosable="False"
-                Severity="Informational"
-                Title="確定した語が候補の上位に来ます"
-                Message="オフにすると、確定した語句の控え(テキストファイル)も作られなくなります。共有のパソコンで気になる場合は切っておけます。" />
-            <TextBlock
-                x:Name="PersonalizationNote"
-                TextWrapping="Wrap"
-                Style="{StaticResource CaptionTextBlockStyle}" />
+            <Border Style="{StaticResource CardStyle}">
+                <Grid ColumnSpacing="16">
+                    <Grid.ColumnDefinitions>
+                        <ColumnDefinition Width="Auto" />
+                        <ColumnDefinition Width="*" />
+                        <ColumnDefinition Width="Auto" />
+                    </Grid.ColumnDefinitions>
+                    <FontIcon Glyph="&#xE8CB;" Style="{StaticResource CardIconStyle}" />
+                    <StackPanel Grid.Column="1" VerticalAlignment="Center">
+                        <TextBlock Text="学習をニューラル変換の候補順にも反映する" Style="{StaticResource CardTitleStyle}" />
+                        <TextBlock
+                            Text="確定した語が候補の上位に来ます。そのために、確定した語句の控えをテキストファイルに残し、それをもとに学習し直します。オフにすると控えは消え、新しく作られることもありません。共有のパソコンで気になる場合は切っておけます。"
+                            Style="{StaticResource CardDescriptionStyle}" />
+                        <TextBlock
+                            x:Name="PersonalizationNote"
+                            Text="学習がオフのあいだは使えません。"
+                            Margin="0,4,0,0"
+                            Visibility="Collapsed"
+                            Style="{StaticResource CardDescriptionStyle}" />
+                    </StackPanel>
+                    <ToggleSwitch
+                        x:Name="PersonalizationSwitch"
+                        Grid.Column="2"
+                        MinWidth="0"
+                        OnContent="オン" OffContent="オフ"
+                        AutomationProperties.Name="学習をニューラル変換の候補順にも反映する"
+                        Toggled="OnToggled" />
+                </Grid>
+            </Border>
 
             <!-- The base language model is downloaded separately and can be
                  missing on its own (decision 0034). Without it the switch above
                  does nothing at all — not less, nothing — and there is no other
                  way for a user to tell that apart from "this feature is
-                 useless". Severity is raised only when the switch is on and the
+                 useless". It becomes a warning only when the switch is on and the
                  model is absent; a warning on a machine where everything is
-                 fine would teach people to ignore this bar. -->
+                 fine would teach people to ignore this bar.
+
+                 Exactly one of these two is visible. Both sit below the switch
+                 because their text calls it "上のスイッチ". -->
             <InfoBar
                 x:Name="BaseModelNotice"
-                IsOpen="True"
+                IsOpen="False"
                 IsClosable="False"
-                Severity="Informational" />
+                Severity="Warning"
+                Title="個人化は動作しません" />
+            <Border x:Name="BaseModelCard" Style="{StaticResource CardStyle}">
+                <Grid ColumnSpacing="16">
+                    <Grid.ColumnDefinitions>
+                        <ColumnDefinition Width="Auto" />
+                        <ColumnDefinition Width="*" />
+                    </Grid.ColumnDefinitions>
+                    <FontIcon Glyph="&#xE7B8;" Style="{StaticResource CardIconStyle}" />
+                    <StackPanel Grid.Column="1" VerticalAlignment="Center">
+                        <TextBlock Text="個人化用のモデル" Style="{StaticResource CardTitleStyle}" />
+                        <TextBlock x:Name="BaseModelStatus" Style="{StaticResource CardDescriptionStyle}" />
+                    </StackPanel>
+                </Grid>
+            </Border>
 
-            <StackPanel Spacing="8">
-                <TextBlock Text="反映の強さ" Style="{StaticResource BodyStrongTextBlockStyle}" />
-                <!-- Three choices, not a slider over 0-150.
-                     azooKey-Desktop, which ships the same converter and the
-                     same base model, offers exactly 0.5 / 1.0 / 1.5 — and
-                     those three are also the only values anyone has measured
-                     here (decision 0034). A continuous slider says there are
-                     151 settings and that the ones between mean something in
-                     between, which is the claim the measurements do not
-                     support: 0.5 does not break the evaluation set and does
-                     not promote either, so "half as strong" is not what it is.
+            <Border Style="{StaticResource CardStyle}">
+                <Grid ColumnSpacing="16">
+                    <Grid.ColumnDefinitions>
+                        <ColumnDefinition Width="Auto" />
+                        <ColumnDefinition Width="*" />
+                    </Grid.ColumnDefinitions>
+                    <FontIcon Glyph="&#xE9E9;" VerticalAlignment="Top" Style="{StaticResource CardIconStyle}" />
+                    <StackPanel Grid.Column="1" Spacing="4">
+                        <TextBlock Text="反映の強さ" Style="{StaticResource CardTitleStyle}" />
+                        <!-- Three choices, not a slider over 0-150.
+                             azooKey-Desktop, which ships the same converter and the
+                             same base model, offers exactly 0.5 / 1.0 / 1.5 — and
+                             those three are also the only values anyone has measured
+                             here (decision 0034). A continuous slider says there are
+                             151 settings and that the ones between mean something in
+                             between, which is the claim the measurements do not
+                             support: 0.5 does not break the evaluation set and does
+                             not promote either, so "half as strong" is not what it is.
 
-                     The items are built in code so a value outside the three
-                     can be shown without being changed — see FillAlpha. -->
-                <RadioButtons
-                    x:Name="AlphaChoice"
-                    SelectionChanged="OnAlphaChanged" />
-                <!-- Zero looks like "off" and is not (decision 0035's open
-                     item). The mixing term becomes zero, so the ranking is
-                     untouched — but personalisation is still switched on, so
-                     committed phrases keep being written to
-                     personal/corpus.txt in plain text. Someone who dragged the
-                     slider to the left to stop that has not stopped it.
+                             The items are built in code so a value outside the three
+                             can be shown without being changed — see FillAlpha. -->
+                        <RadioButtons
+                            x:Name="AlphaChoice"
+                            AutomationProperties.Name="反映の強さ"
+                            SelectionChanged="OnAlphaChanged" />
+                    </StackPanel>
+                </Grid>
+            </Border>
+            <!-- Zero looks like "off" and is not (decision 0035's open
+                 item). The mixing term becomes zero, so the ranking is
+                 untouched — but personalisation is still switched on, so
+                 committed phrases keep being written to
+                 personal/corpus.txt in plain text. Someone who dragged the
+                 slider to the left to stop that has not stopped it.
 
-                     The schema still allows 0. Raising the minimum instead
-                     would silently clamp an existing user's deliberate 0 up
-                     into the effective range on their next update, which is
-                     the failure decision 0035 exists to prevent. So the value
-                     stays legal and the page says what it does. -->
-                <InfoBar
-                    x:Name="AlphaZeroNotice"
-                    IsOpen="False"
-                    IsClosable="False"
-                    Severity="Informational"
-                    Title="0 では候補順に効きません"
-                    Message="ただし個人化はオンのままなので、確定した語句の控えは作られ続けます。完全に止めるには上のスイッチをオフにしてください。" />
-            </StackPanel>
+                 The schema still allows 0. Raising the minimum instead
+                 would silently clamp an existing user's deliberate 0 up
+                 into the effective range on their next update, which is
+                 the failure decision 0035 exists to prevent. So the value
+                 stays legal and the page says what it does. -->
+            <InfoBar
+                x:Name="AlphaZeroNotice"
+                IsOpen="False"
+                IsClosable="False"
+                Severity="Informational"
+                Title="0 では候補順に効きません"
+                Message="ただし個人化はオンのままなので、確定した語句の控えは作られ続けます。完全に止めるには上のスイッチをオフにしてください。" />
+
+            <TextBlock Text="学習に使うデータ" Style="{StaticResource SectionHeaderStyle}" />
 
             <!-- Decision 0037. The personal model is trained on a few thousand
                  characters of committed phrases while the base it is
@@ -105,26 +164,47 @@
                  Placed above the erase section on purpose: the two are
                  adjacent in a user's mind ("what does Ohagey have of mine?")
                  and the erase button deliberately does not take this. -->
-            <StackPanel Spacing="8">
-                <TextBlock Text="文章を取り込む" Style="{StaticResource BodyStrongTextBlockStyle}" />
-                <TextBlock
-                    Text="よく書く文章のテキストファイルを読み込ませると、その言い回しが候補の上位に出やすくなります。取り込んだ内容が外部に送信されることはありません。"
-                    TextWrapping="Wrap"
-                    Style="{StaticResource CaptionTextBlockStyle}" />
-                <TextBlock x:Name="ImportSummary" TextWrapping="Wrap" Style="{StaticResource CaptionTextBlockStyle}" />
-                <StackPanel Orientation="Horizontal" Spacing="8">
-                    <Button x:Name="ImportButton" Content="テキストファイルを選ぶ" Click="OnImportClicked" />
-                    <Button x:Name="ClearImportButton" Content="取り込んだ文章を削除" Click="OnClearImportClicked" />
-                </StackPanel>
-                <InfoBar x:Name="ImportResultBar" IsOpen="False" IsClosable="True" />
-            </StackPanel>
+            <Border Style="{StaticResource CardStyle}">
+                <Grid ColumnSpacing="16">
+                    <Grid.ColumnDefinitions>
+                        <ColumnDefinition Width="Auto" />
+                        <ColumnDefinition Width="*" />
+                    </Grid.ColumnDefinitions>
+                    <FontIcon Glyph="&#xE8B5;" VerticalAlignment="Top" Style="{StaticResource CardIconStyle}" />
+                    <StackPanel Grid.Column="1" Spacing="8">
+                        <StackPanel>
+                            <TextBlock Text="文章を取り込む" Style="{StaticResource CardTitleStyle}" />
+                            <TextBlock
+                                Text="よく書く文章のテキストファイルを読み込ませると、その言い回しが候補の上位に出やすくなります。取り込んだ内容が外部に送信されることはありません。"
+                                Style="{StaticResource CardDescriptionStyle}" />
+                        </StackPanel>
+                        <TextBlock x:Name="ImportSummary" Style="{StaticResource CardDescriptionStyle}" />
+                        <StackPanel Orientation="Horizontal" Spacing="8">
+                            <Button x:Name="ImportButton" Content="テキストファイルを選ぶ" Click="OnImportClicked" />
+                            <Button x:Name="ClearImportButton" Content="取り込んだ文章を削除" Click="OnClearImportClicked" />
+                        </StackPanel>
+                    </StackPanel>
+                </Grid>
+            </Border>
+            <InfoBar x:Name="ImportResultBar" IsOpen="False" IsClosable="True" />
 
-            <StackPanel Spacing="8">
-                <TextBlock Text="学習データの消去" Style="{StaticResource BodyStrongTextBlockStyle}" />
-                <TextBlock x:Name="EraseSummary" TextWrapping="Wrap" Style="{StaticResource CaptionTextBlockStyle}" />
-                <Button x:Name="EraseButton" Content="学習データを消去" Click="OnEraseClicked" />
-                <InfoBar x:Name="EraseResultBar" IsOpen="False" IsClosable="True" />
-            </StackPanel>
+            <Border Style="{StaticResource CardStyle}">
+                <Grid ColumnSpacing="16">
+                    <Grid.ColumnDefinitions>
+                        <ColumnDefinition Width="Auto" />
+                        <ColumnDefinition Width="*" />
+                    </Grid.ColumnDefinitions>
+                    <FontIcon Glyph="&#xE74D;" VerticalAlignment="Top" Style="{StaticResource CardIconStyle}" />
+                    <StackPanel Grid.Column="1" Spacing="8">
+                        <StackPanel>
+                            <TextBlock Text="学習データの消去" Style="{StaticResource CardTitleStyle}" />
+                            <TextBlock x:Name="EraseSummary" Style="{StaticResource CardDescriptionStyle}" />
+                        </StackPanel>
+                        <Button x:Name="EraseButton" Content="学習データを消去" Click="OnEraseClicked" />
+                    </StackPanel>
+                </Grid>
+            </Border>
+            <InfoBar x:Name="EraseResultBar" IsOpen="False" IsClosable="True" />
         </StackPanel>
     </ScrollView>
 </Page>

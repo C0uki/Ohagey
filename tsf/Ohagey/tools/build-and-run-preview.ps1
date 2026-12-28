@@ -1,6 +1,9 @@
 # Renders the candidate window to a PNG so the drawing can be inspected without
 # registering the text service (which needs administrator rights).
-param([string]$OutputPng)
+#
+# -Sheets draws a set of representative lists in every theme and at 100% and
+# 150%, one PNG each into -OutputDir, without touching the screen. For CI.
+param([string]$OutputPng, [switch]$Sheets, [string]$OutputDir)
 
 $ErrorActionPreference = "Stop"
 $here = $PSScriptRoot
@@ -28,8 +31,25 @@ New-Item -ItemType Directory -Force $out | Out-Null
     (Join-Path $here "..\CandidateRenderer.cpp") `
     (Join-Path $here "..\CandidateTheme.cpp") `
     (Join-Path $here "..\CandidateSurface.cpp") `
-    /link kernel32.lib user32.lib gdi32.lib advapi32.lib d2d1.lib dwrite.lib dwmapi.lib dcomp.lib d3d11.lib dxgi.lib
+    /link kernel32.lib user32.lib gdi32.lib advapi32.lib d2d1.lib dwrite.lib dwmapi.lib dcomp.lib d3d11.lib dxgi.lib `
+        ole32.lib windowscodecs.lib
 if ($LASTEXITCODE -ne 0) { throw "build failed" }
+Get-ChildItem $out -Filter *.obj -ErrorAction SilentlyContinue | Remove-Item -Force
+
+if ($Sheets) {
+    if (-not $OutputDir) { $OutputDir = $out }
+    New-Item -ItemType Directory -Force $OutputDir | Out-Null
+    foreach ($theme in "light", "dark", "contrast") {
+        foreach ($dpi in 96, 144) {
+            $png = Join-Path $OutputDir "candidates-$theme-$dpi.png"
+            Write-Host ""
+            Write-Host "$theme, $dpi dpi"
+            & "$out\candidate-preview.exe" --out $png --theme $theme --dpi $dpi
+            if ($LASTEXITCODE -ne 0) { throw "preview failed: $theme at $dpi dpi" }
+        }
+    }
+    exit 0
+}
 
 $bmp = Join-Path $out "candidate-preview.bmp"
 Write-Host ""
@@ -46,5 +66,3 @@ try {
     $image.Dispose()
 }
 Write-Host "png: $OutputPng"
-
-Get-ChildItem $out -Filter *.obj -ErrorAction SilentlyContinue | Remove-Item -Force

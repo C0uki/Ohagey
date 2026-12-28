@@ -92,24 +92,27 @@ int wmain(int argc, wchar_t** argv)
     }
 
     const wchar_t* candidates[] = { L"変換", L"返還", L"変換した文章", L"へんかん", L"ヘンカン" };
-    std::vector<CandidateRow> rows;
+    CandidateView view;
     for (int i = 0; i < 5; ++i)
     {
         CandidateRow row;
         row.label = std::to_wstring(i + 1);
         row.text = candidates[i];
         row.selected = (i == 1);
-        rows.push_back(row);
+        view.rows.push_back(row);
     }
+    view.total = view.rows.size();
 
     int textWidth = 0;
-    for (size_t i = 0; i < rows.size(); ++i)
+    for (size_t i = 0; i < view.rows.size(); ++i)
     {
-        const int w = renderer.MeasureTextWidth(rows[i].text);
+        const std::wstring& text = view.rows[i].text;
+        const int w = renderer.MeasureTextWidth(text.c_str(), text.size());
         if (w > textWidth) textWidth = w;
     }
-    const int width = renderer.LabelColumnWidth() + textWidth + 28;
-    const int height = renderer.RowHeight() * static_cast<int>(rows.size());
+    const SIZE size = renderer.WindowSize(textWidth, static_cast<int>(view.rows.size()), false);
+    const int width = size.cx;
+    const int height = size.cy;
 
     HWND window = CreateCompositionWindow(width, height);
     Check(window != nullptr, "created a WS_EX_NOREDIRECTIONBITMAP window");
@@ -123,7 +126,7 @@ int wmain(int argc, wchar_t** argv)
     std::vector<uint8_t> pixels;
     surface.CaptureNextFrame(&pixels);
 
-    Check(renderer.Draw(surface, rows), "drew and presented a frame");
+    Check(renderer.Draw(surface, view), "drew and presented a frame");
     Check(!pixels.empty(), "captured the composed frame");
     Check(pixels.size() == static_cast<size_t>(width) * height * 4, "the frame is the expected size");
 

@@ -171,6 +171,22 @@ jobs:
         with:
           arch: x64
 
+      # エンジンが要らないので先に走らせる。選択行の色のコントラストと、描いた行が
+      # クリックした行と一致することは試験で落とす。見た目の良し悪しは判定できない
+      # ので、画像を成果物に残す。
+      - name: Candidate window (colours, preview)
+        run: |
+          ./tsf/Ohagey/tools/build-and-run-theme.ps1
+          if ($LASTEXITCODE -ne 0) { throw "theme selftest failed" }
+          ./tsf/Ohagey/tools/build-and-run-preview.ps1 -Sheets -OutputDir candidate-preview
+          if ($LASTEXITCODE -ne 0) { throw "candidate preview failed" }
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: candidate-preview
+          path: candidate-preview/*.png
+          if-no-files-found: error
+
       - name: Set up Swift
         uses: compnerd/gha-setup-swift@main
         with:
@@ -448,7 +464,7 @@ jobs:
       - name: Convert with the installed engine
         run: |
           Remove-Item -Recurse -Force engine\.build, swift-runtime, backends, settings-app\src\Ohagey.Settings\bin
-          ./installer/check-installed.ps1
+          ./installer/check-installed.ps1 -ScreenshotDir screenshots
           if ($LASTEXITCODE -ne 0) { throw "the installed engine does not work" }
 
       # 数字を残すだけで、遅くても落とさない。ランナーの速さは一定ではないので、
@@ -460,3 +476,19 @@ jobs:
           $env:OHAGEY_ENGINE_PATH = "$env:ProgramFiles\Ohagey\OhageyEngine.exe"
           tsf\Ohagey\tools\build\engine-latency.exe
           if ($LASTEXITCODE -ne 0) { throw "could not measure" }
+
+      # 配色はアプリの起動時に決まるので、切り替えて開き直す。
+      - name: Open the settings app in dark mode
+        run: |
+          $key = "HKCU:\Software\Microsoft\Windows\CurrentVersion\Themes\Personalize"
+          New-Item $key -Force -ErrorAction SilentlyContinue | Out-Null
+          Set-ItemProperty $key AppsUseLightTheme 0 -Type DWord
+          ./installer/check-settings-app.ps1 -ScreenshotDir screenshots -Label dark
+          if ($LASTEXITCODE -ne 0) { throw "the settings app does not open in dark mode" }
+
+      # 見た目の良し悪しは CI には判定できない。人が見るための画像。
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: settings-app-screenshots
+          path: screenshots/*.png
