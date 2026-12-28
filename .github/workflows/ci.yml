@@ -467,12 +467,18 @@ jobs:
           ./installer/check-installed.ps1 -ScreenshotDir screenshots
           if ($LASTEXITCODE -ne 0) { throw "the installed engine does not work" }
 
-      # 登録された DLL を読み込み、「あ」で始まるか、どのキーを受け取るかを見る
-      # (決定 0033)。キーの検査は窓が手前に要るので、使用中の PC では走らせない。
-      - name: Input mode and keys of the installed TSF DLL
+      # 登録された DLL で実際に打ち、変換して確定する(決定 0033)。キーボードからと、
+      # リモート操作から届く形の両方。手前の窓に本当に打つので、CI でしか走らない。
+      - name: Type with the installed Ohagey
         run: |
-          dotnet run --project tsf\Ohagey\tools\tip-mode -c Release -- --keys
-          if ($LASTEXITCODE -ne 0) { throw "the installed text service has the wrong mode or ignores keys" }
+          New-Item HKCU:\Software\Ohagey -Force -ErrorAction SilentlyContinue | Out-Null
+          Set-ItemProperty HKCU:\Software\Ohagey DiagnosticLog 1 -Type DWord
+          dotnet run --project tsf\Ohagey\tools\tip-mode -c Release -- --type
+          $failed = $LASTEXITCODE -ne 0
+          Write-Host "--- tsf.log"
+          Get-Content "$env:LOCALAPPDATA\Ohagey\tsf.log" -Tail 60 -ErrorAction SilentlyContinue
+          Get-Process OhageyEngine -ErrorAction SilentlyContinue | Stop-Process -Force
+          if ($failed) { throw "typing with the installed Ohagey does not work" }
 
       # 数字を残すだけで、遅くても落とさない。ランナーの速さは一定ではないので、
       # 比べるなら同じジョブの中で測ること。

@@ -151,7 +151,7 @@ MSBuild の `Debug` / `Release` はそれぞれ `swift build` の `debug` / `rel
 | `tools/candidate-preview.cpp` | 候補ウィンドウを画像に描き出す(HDC 経路)。TSF 登録なしで見た目を確認する |
 | `tools/dcomp-preview.cpp` | **DirectComposition 経路**で描き、合成バッファを読み戻して画像にする |
 | `tools/seh-selftest.cpp` | SEH ガードのテスト。**実際に落として捕まることを確認**(エンジン不要) |
-| `tools/tip-mode/` | **インストール済みの DLL** が「あ」で始まるか、切り替わるか、リモート操作の文字を受け取るか(決定 0033)。`dotnet run` だけで動く。`--keys` は窓を手前に出すので CI 用 |
+| `tools/tip-mode/` | **インストール済みの DLL** が「あ」で始まるか、切り替わるか、(決定 0033)。`dotnet run` だけで動く。`--type` は**実際に打って変換・確定する**(キーボードと、リモート操作から届く形の両方)。手前の窓に打つので CI でしか走らない |
 | `tools/engine-launch.cpp` | **エンジンのオンデマンド起動**のテスト(決定 0015/0033)。エンジンが動いていない状態で実行する |
 
 `OhageyWire.cpp` は**生成コードではない**。`ohagey.proto` を変更したら手で追随すること。
