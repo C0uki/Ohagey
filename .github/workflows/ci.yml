@@ -450,3 +450,13 @@ jobs:
           Remove-Item -Recurse -Force engine\.build, swift-runtime, backends, settings-app\src\Ohagey.Settings\bin
           ./installer/check-installed.ps1
           if ($LASTEXITCODE -ne 0) { throw "the installed engine does not work" }
+
+      # 数字を残すだけで、遅くても落とさない。ランナーの速さは一定ではないので、
+      # 比べるなら同じジョブの中で測ること。
+      - name: Conversion latency
+        run: |
+          ./tsf/Ohagey/tools/build-and-run-latency.ps1 -BuildOnly
+          if ($LASTEXITCODE -ne 0) { throw "could not build the latency harness" }
+          $env:OHAGEY_ENGINE_PATH = "$env:ProgramFiles\Ohagey\OhageyEngine.exe"
+          tsf\Ohagey\tools\build\engine-latency.exe
+          if ($LASTEXITCODE -ne 0) { throw "could not measure" }
