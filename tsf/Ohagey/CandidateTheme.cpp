@@ -111,9 +111,32 @@ namespace Ohagey
             }
             return accent;
         }
+
+        /// `text`, unless it cannot be read on `background`.
+        D2D1_COLOR_F ReadableOn(const D2D1_COLOR_F& text, const D2D1_COLOR_F& background)
+        {
+            return ContrastRatioImpl(text, background) >= CandidateTheme::kMinimumTextContrast
+                ? text
+                : ContrastingTextImpl(background);
+        }
+
+        D2D1_COLOR_F SystemColor(int index)
+        {
+            const COLORREF color = GetSysColor(index);
+            return Rgb(GetRValue(color), GetGValue(color), GetBValue(color));
+        }
+
+        bool HighContrastIsOn()
+        {
+            HIGHCONTRASTW info = {};
+            info.cbSize = sizeof(info);
+            return SystemParametersInfoW(SPI_GETHIGHCONTRAST, sizeof(info), &info, 0)
+                && (info.dwFlags & HCF_HIGHCONTRASTON) != 0;
+        }
     }
 
     const float CandidateTheme::kMinimumSelectionContrast = 3.0f;
+    const float CandidateTheme::kMinimumTextContrast = 4.5f;
 
     float CandidateTheme::ContrastRatio(const D2D1_COLOR_F& a, const D2D1_COLOR_F& b)
     {
@@ -132,20 +155,12 @@ namespace Ohagey
         return EnsureVisibleSelectionImpl(accent, background, darkMode);
     }
 
-    CandidateTheme CandidateTheme::FromSystem()
+    CandidateTheme CandidateTheme::ForAccent(const D2D1_COLOR_F& accent, bool darkMode)
     {
         CandidateTheme theme;
+        theme.darkMode = darkMode;
 
-        // Absent on older systems, where light was the only option.
-        DWORD appsUseLightTheme = 1;
-        ReadDword(HKEY_CURRENT_USER,
-                  L"Software\\Microsoft\\Windows\\CurrentVersion\\Themes\\Personalize",
-                  L"AppsUseLightTheme", &appsUseLightTheme);
-        theme.darkMode = (appsUseLightTheme == 0);
-
-        const D2D1_COLOR_F accent = SystemAccent(theme.darkMode);
-
-        if (theme.darkMode)
+        if (darkMode)
         {
             theme.background = Rgb(0x2B, 0x2B, 0x2B, 0.96f);
             theme.text = Rgb(0xFF, 0xFF, 0xFF);
@@ -160,9 +175,59 @@ namespace Ohagey
             theme.border = Rgb(0x00, 0x00, 0x00, 0.12f);
         }
 
-        theme.selectionBackground = SelectionBackgroundFor(accent, theme.background, theme.darkMode);
+        theme.selectionBackground = SelectionBackgroundFor(accent, theme.background, darkMode);
         theme.selectionText = TextOn(theme.selectionBackground);
         return theme;
+    }
+
+    CandidateTheme CandidateTheme::ForHighContrast(const D2D1_COLOR_F& window,
+                                                   const D2D1_COLOR_F& windowText,
+                                                   const D2D1_COLOR_F& highlight,
+                                                   const D2D1_COLOR_F& highlightText)
+    {
+        CandidateTheme theme;
+        theme.highContrast = true;
+        // Only the window frame uses this here; the colours below do not.
+        theme.darkMode = TextOn(window).r > 0.5f;
+
+        theme.background = window;
+        theme.text = ReadableOn(windowText, window);
+        // Nothing is quiet in a contrast theme: grey on black is what the user
+        // turned it on to get away from.
+        theme.secondaryText = theme.text;
+        theme.border = theme.text;
+
+        if (ContrastRatio(highlight, window) >= kMinimumSelectionContrast)
+        {
+            theme.selectionBackground = highlight;
+            theme.selectionText = ReadableOn(highlightText, highlight);
+        }
+        else
+        {
+            // A highlight that disappears into the window. Inverse video uses
+            // the pair already known to contrast.
+            theme.selectionBackground = theme.text;
+            theme.selectionText = window;
+        }
+        return theme;
+    }
+
+    CandidateTheme CandidateTheme::FromSystem()
+    {
+        if (HighContrastIsOn())
+        {
+            return ForHighContrast(SystemColor(COLOR_WINDOW), SystemColor(COLOR_WINDOWTEXT),
+                                   SystemColor(COLOR_HIGHLIGHT), SystemColor(COLOR_HIGHLIGHTTEXT));
+        }
+
+        // Absent on older systems, where light was the only option.
+        DWORD appsUseLightTheme = 1;
+        ReadDword(HKEY_CURRENT_USER,
+                  L"Software\\Microsoft\\Windows\\CurrentVersion\\Themes\\Personalize",
+                  L"AppsUseLightTheme", &appsUseLightTheme);
+        const bool darkMode = (appsUseLightTheme == 0);
+
+        return ForAccent(SystemAccent(darkMode), darkMode);
     }
 
     bool CandidateTheme::operator!=(const CandidateTheme& other) const
@@ -177,6 +242,7 @@ namespace Ohagey
         };
 
         return darkMode != other.darkMode
+            || highContrast != other.highContrast
             || !same(background, other.background)
             || !same(text, other.text)
             || !same(secondaryText, other.secondaryText)
