@@ -243,6 +243,12 @@ jobs:
           }
           Write-Host "all four COM exports present"
 
+          # 全アプリに読み込まれる DLL なので、VC++ 再頒布可能パッケージの有無に
+          # 左右されてはいけない(決定 0033)。CRT は静的リンクしてある。
+          $imports = (dumpbin /dependents $dll) -join "`n"
+          if ($imports -match '(?i)(msvcp|vcruntime)\w*\.dll') { throw "depends on the VC++ runtime: $($matches[0])" }
+          Write-Host "no VC++ runtime dependency"
+
       # 走らせるもの: エンジンもパイプもプロファイルも要らない自己検査。
       #
       # ワイヤの試験がここにあるのは、**更新のたびに必ず混在が起きる**からである

@@ -54,6 +54,25 @@ $assets = @{
     vulkan = "llama-$Tag-bin-win-vulkan-x64.zip"
 }
 
+# ggml-cpu.dll needs the OpenMP runtime, the archives do not carry it, and it is
+# not part of Windows. Without it llama.dll fails to load and Zenzai is quietly
+# unavailable on any machine that never had a VC++ redistributable installed.
+# It goes beside ggml-cpu.dll because that is where the engine's loader looks.
+function Add-OpenMPRuntime([string]$target) {
+    $found = @()
+    if ($env:VCToolsRedistDir) {
+        $found = @(Get-ChildItem (Join-Path $env:VCToolsRedistDir "x64\Microsoft.VC*.OpenMP\vcomp140.dll") -ErrorAction SilentlyContinue)
+    }
+    # System32 is the 32-bit SysWOW64 to a 32-bit process, hence the check.
+    if (-not $found -and [Environment]::Is64BitProcess) {
+        $found = @(Get-Item "$env:SystemRoot\System32\vcomp140.dll" -ErrorAction SilentlyContinue)
+    }
+    if (-not $found) {
+        throw "vcomp140.dll (x64) not found; install the Visual C++ 2015-2022 redistributable"
+    }
+    Copy-Item $found[0].FullName $target -Force
+}
+
 $release = "https://github.com/azooKey/llama.cpp/releases/download/$Tag"
 New-Item -ItemType Directory -Force $Destination | Out-Null
 
@@ -61,6 +80,7 @@ foreach ($backend in $Backends) {
     $target = Join-Path $Destination $backend
     if ((Test-Path (Join-Path $target "llama.dll")) -and -not $Force) {
         Write-Host "$backend : already present (use -Force to refetch)"
+        Add-OpenMPRuntime $target
         continue
     }
 
@@ -78,6 +98,7 @@ foreach ($backend in $Backends) {
     Remove-Item -Recurse -Force $staging -ErrorAction SilentlyContinue
     Expand-Archive -Path $zip -DestinationPath $staging
     Get-ChildItem $staging -Recurse -Filter *.dll | Copy-Item -Destination $target -Force
+    Add-OpenMPRuntime $target
 
     # llama.lib is needed at link time and only once: the three backends are
     # ABI-compatible, so one import library serves all of them (which is the
