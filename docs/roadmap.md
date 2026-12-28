@@ -1209,11 +1209,9 @@ elease` は**シンボリックリンクで、作成に失敗する**
 - [x] **入っていないバックエンドを選ばせない**(決定 0038)。
       `backends\<name>\llama.dll` の実在で判定(エンジン側と同じ1ファイル)。
       既定のインストーラは cpu しか入れないのに CUDA / Vulkan が選べていた
-- [x] **CI での `iscc` 有効化。** `installer` ジョブが engine / tsf の成果物を
-      artifact で受け取り、`iscc /DSkipSettingsApp` を回す。**5つのソースパスのうち4つが
-      本物の成果物に対して検証される。** 設定アプリだけは CI で建たない
-      (PRI 生成タスクが Visual Studio 側にしかない)ので、その1行を define で外してある —
-      **TFM / RID を変えたときはそこだけ手で確認すること**
+- [x] **CI での `iscc` 有効化。** `installer` ジョブが engine / tsf / settings-app の
+      成果物を artifact で受け取って `iscc` を回し、**インストールして変換させる**
+      (決定 0033 の 2026-12-28 の追記)
 
 ### llama.cpp の用意(決定 0028、フェーズ2〜3 と並行)
 
