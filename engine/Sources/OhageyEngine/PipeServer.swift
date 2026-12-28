@@ -191,11 +191,16 @@ enum PipeServer {
     /// keeps the window where no instance is listening down to the handoff
     /// itself. A client that lands inside that window gets ERROR_PIPE_BUSY and
     /// is expected to retry with `WaitNamedPipe`.
+    ///
+    /// - Parameter onListening: called once, as soon as clients can connect.
+    ///   Not called when the name is already taken, so an engine that lost the
+    ///   race to start does no work before it exits.
     static func runAcceptLoop(
         name: String,
         router: RequestRouter,
         watchdog: IdleWatchdog,
-        log: @escaping @Sendable (String) -> Void
+        log: @escaping @Sendable (String) -> Void,
+        onListening: () -> Void
     ) throws {
         let sddl = PipeSecurity.securityDescriptorSDDL(userSID: try currentUserSID())
         log("pipe SDDL: \(sddl)")
@@ -207,7 +212,10 @@ enum PipeServer {
                 sddl: sddl,
                 isFirstInstance: isFirstInstance
             )
-            isFirstInstance = false
+            if isFirstInstance {
+                isFirstInstance = false
+                onListening()
+            }
 
             do {
                 try waitForClient(handle)

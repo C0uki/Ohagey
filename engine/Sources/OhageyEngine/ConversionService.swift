@@ -42,6 +42,30 @@ final class ConversionService {
     /// then.
     private var zenzaiModelLoaded: Bool?
 
+    /// Whether anything has gone through the converter since it was last reset.
+    ///
+    /// `stopComposition` is not free: it throws the llama context away and
+    /// builds a new one, measured at 5ms (4-6ms over 15 commits in a real
+    /// log). Every conversion used to pay that on top of the commit before it,
+    /// which had just left the converter in exactly the state being asked for.
+    /// The rule in `convert` is that a conversion starts from nothing, not that
+    /// it starts by resetting.
+    private var converterIsDirty = false
+
+    /// Whether a client has asked for a conversion yet. See `warmUp`.
+    private var hasServedConversion = false
+
+    /// Built once and reused.
+    ///
+    /// `withDefaultDictionary` makes one by default, by reading and splitting a
+    /// 220KB emoji table — so leaving the argument out parsed that file on
+    /// every request. The splitting alone, optimised, takes 17ms on the
+    /// development machine, where a two-character reading converts in about 80.
+    /// And nothing here reads the result: upstream consults it only for
+    /// predictions after a commit. Kept real rather than `.empty` so that
+    /// switching those on does not quietly come without emoji.
+    private lazy var textReplacer = TextReplacer.withDefaultEmojiDictionary()
+
     init(
         settings: EngineSettings,
         effectiveBackend: Backend? = nil,
@@ -124,8 +148,76 @@ final class ConversionService {
         }
     }
 
+    /// Drops the converter's state for the last conversion, if it has any.
+    private func resetConverter() {
+        guard converterIsDirty else { return }
+        converter.stopComposition()
+        converterIsDirty = false
+    }
+
+    // MARK: - Warm-up
+
+    /// Readings converted at startup, for what they load rather than for the
+    /// answer.
+    ///
+    /// The first is one character: enough to load the dictionary, the weights,
+    /// the language models and llama's own state, and next to nothing beyond
+    /// that. The second is an ordinary sentence, because the connection costs
+    /// are read from disk per part of speech the first time each one comes up.
+    private static let warmUpReadings = ["あ", "きょうはいいてんきなのでさんぽにいきます"]
+
+    /// Does the first conversion's loading before anyone is waiting for it.
+    ///
+    /// Everything upstream needs is loaded lazily, so the first conversion of a
+    /// session took 469ms at the median against 144ms for later ones (19 real
+    /// sessions), and the shortest gap from the engine starting to that first
+    /// request was 2.1 seconds. The time was there; nothing was using it.
+    ///
+    /// This holds the main actor, so a request that arrives in the middle does
+    /// wait — but for loading it would otherwise have done itself. What it must
+    /// not wait for is the part that only helps later, so each reading gives
+    /// the queue a turn and the rest is dropped once a real request has been.
+    ///
+    /// Nothing is learned from it: learning happens in `commit`, and these are
+    /// not remembered as candidates either.
+    func warmUp() async {
+        let started = DispatchTime.now().uptimeNanoseconds
+        for reading in Self.warmUpReadings {
+            guard !hasServedConversion else { break }
+
+            resetConverter()
+            var composing = ComposingText()
+            composing.insertAtCursorPosition(reading, inputStyle: .direct)
+            // One inference step: enough to run the model once, and the steps
+            // after it would load nothing new.
+            var options = makeOptions(
+                nBest: EngineLimits.defaultCandidateCount,
+                precedingText: "",
+                inferenceLimit: 1
+            )
+            // Not `.nothing`, whatever the user's setting. Upstream loads the
+            // character table that learning needs only when the dictionary
+            // location changes *while learning is on*. A first request with it
+            // off records the location without the table, and learning switched
+            // on later then does nothing, silently, until a restart. This reads
+            // learned entries and never adds any.
+            options.learningType = .onlyOutput
+
+            converterIsDirty = true
+            _ = converter.requestCandidates(composing, options: options)
+            noteZenzaiStatus()
+            resetConverter()
+
+            await Task.yield()
+        }
+        let elapsed = (DispatchTime.now().uptimeNanoseconds - started) / 1_000_000
+        log("warm-up finished in \(elapsed)ms")
+    }
+
     /// Converts a hiragana reading into ranked candidates.
     func convert(reading: String, nBest: Int, precedingText: String) -> [EngineCandidate] {
+        hasServedConversion = true
+
         // The settings app edits the dictionary file directly (decision 0013),
         // so changes it made have to be picked up without an engine restart.
         // A `stat` per conversion is nothing beside the conversion itself, and
@@ -180,13 +272,18 @@ final class ConversionService {
         //
         // So the 21% is not available here. If conversion latency has to come
         // down, it has to come from somewhere other than the lattice cache.
-        converter.stopComposition()
+        //
+        // `resetConverter` does nothing when the converter is already in that
+        // state, which after a commit it is. That is a different thing from
+        // keeping the cache: there is none to keep.
+        resetConverter()
 
         var composing = ComposingText()
         // `.direct` — the TSF layer has already resolved romaji to kana, so the
         // engine receives the reading as-is.
         composing.insertAtCursorPosition(reading, inputStyle: .direct)
 
+        converterIsDirty = true
         let results = converter.requestCandidates(
             composing,
             options: makeOptions(nBest: nBest, precedingText: precedingText)
@@ -255,7 +352,7 @@ final class ConversionService {
             // looks like a continuation. Leaving that in place makes a
             // freshly learned candidate invisible to the very next conversion,
             // which is exactly when the user expects to see it.
-            converter.stopComposition()
+            resetConverter()
         }
 
         guard updateLearning, settings.learningEnabled else { return }
@@ -287,6 +384,9 @@ final class ConversionService {
             return
         }
 
+        // Upstream also remembers this candidate, to learn it together with
+        // whatever is confirmed next. The reset has to clear that too.
+        converterIsDirty = true
         converter.updateLearningData(candidate)
     }
 
@@ -320,11 +420,16 @@ final class ConversionService {
         }
     }
 
-    private func makeOptions(nBest: Int, precedingText: String) -> ConvertRequestOptions {
+    /// - Parameter inferenceLimit: overrides the user's setting. Only for
+    ///   conversions nobody will see the result of; see `warmUp`.
+    private func makeOptions(
+        nBest: Int,
+        precedingText: String,
+        inferenceLimit: Int? = nil
+    ) -> ConvertRequestOptions {
         // `withDefaultDictionary` rather than the plain initializer: it fills in
-        // `dictionaryResourceURL` (bundled dictionary) and `textReplacer`
-        // (emoji dictionary), both of which are required and have no sensible
-        // value we could supply ourselves.
+        // `dictionaryResourceURL` (bundled dictionary), which is required and
+        // has no sensible value we could supply ourselves.
         .withDefaultDictionary(
             N_best: nBest,
             // Bool, not an enum, in 0.8.5. Prediction is off for now: the TSF
@@ -339,7 +444,12 @@ final class ConversionService {
             // Both point at %LOCALAPPDATA%\Ohagey\ (decision 0024).
             memoryDirectoryURL: EnginePaths.userDataDirectory,
             sharedContainerURL: EnginePaths.userDataDirectory,
-            zenzaiMode: makeZenzaiMode(precedingText: precedingText),
+            zenzaiMode: makeZenzaiMode(
+                precedingText: precedingText,
+                inferenceLimit: inferenceLimit ?? settings.zenzaiInferenceLimit
+            ),
+            // Passed although it has a default. See the property.
+            textReplacer: textReplacer,
             metadata: .init(versionString: OhageyEngineVersion.string)
         )
     }
@@ -349,11 +459,14 @@ final class ConversionService {
     /// (decision 0008).
     // ZenzaiMode is nested inside ConvertRequestOptions in 0.8.5, so it cannot
     // be named unqualified.
-    private func makeZenzaiMode(precedingText: String) -> ConvertRequestOptions.ZenzaiMode {
+    private func makeZenzaiMode(
+        precedingText: String,
+        inferenceLimit: Int
+    ) -> ConvertRequestOptions.ZenzaiMode {
         guard EnginePaths.isModelAvailable else { return .off }
         return .on(
             weight: EnginePaths.modelURL,
-            inferenceLimit: settings.zenzaiInferenceLimit,
+            inferenceLimit: inferenceLimit,
             // No default upstream, so it has to be passed explicitly. nil until
             // enough has been committed to train on, and whenever the user has
             // switched personalisation off (decision 0034).
