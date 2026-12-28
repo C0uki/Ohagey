@@ -53,8 +53,14 @@ function Write-Log([string]$message) {
     try { Add-Content -Path $LogPath -Value $line -Encoding UTF8 } catch { }
 }
 
+# Not Get-FileHash. When setup is started from PowerShell 7, this inherits
+# PowerShell 7's PSModulePath, and Windows PowerShell then cannot find that
+# command. The hash came back empty and every good download was discarded.
 function Get-Sha256([string]$path) {
-    (Get-FileHash -Path $path -Algorithm SHA256).Hash.ToUpperInvariant()
+    $sha = [Security.Cryptography.SHA256]::Create()
+    $stream = [IO.File]::OpenRead($path)
+    try { [BitConverter]::ToString($sha.ComputeHash($stream)).Replace("-", "") }
+    finally { $stream.Dispose(); $sha.Dispose() }
 }
 
 $name = Split-Path $Dest -Leaf
