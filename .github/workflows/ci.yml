@@ -310,7 +310,7 @@ jobs:
   #
   # WinUI 3 の PRI 生成タスクは Visual Studio 側にしかなく、`dotnet build` では
   # 建たない (docs/local-setup.md)。その1行だけを `/DSkipSettingsApp` で外す。
-  # **残り4つのソースパスは本物の成果物に対して検証される。**
+  # **残りのソースパスは本物の成果物に対して検証される。**
   # 設定アプリの TFM / RID / プロジェクト配置を変えたときは手で確認すること。
   installer:
     name: installer — iscc とインストール後の変換

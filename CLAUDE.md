@@ -289,7 +289,11 @@ clone した fork を指すと `.package(path:)` に切り替わる。
 
 - **CI がインストーラをコンパイルする**(decision 0033 の追記22)。自己検査
   (`kana-selftest` / `wire-selftest`)も走る。設定アプリだけ
-  `#ifndef CiWithoutSettingsApp` で外す — **出荷構成を define の無い側に置いてある**
+  `#ifndef SkipSettingsApp` で外す — **出荷構成を define の無い側に置いてある**。
+  組んだものを**実際にインストールし、ビルドツリーを消してから変換させる**
+  (`installer/check-installed.ps1`、decision 0033 の 2026-12-28 の追記)。
+  🔴 **開発機で「インストールして動いた」は証拠にならない** — 辞書はビルドツリー、
+  Swift ランタイムは `PATH` から見つかってしまう。実際に両方とも同梱されていなかった
 
 ### 未検証
 - (いまのところ無し。取り込んだテキストによる昇格は 2026-08-28 に測った — 上記)
