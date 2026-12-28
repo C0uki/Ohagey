@@ -171,6 +171,22 @@ jobs:
         with:
           arch: x64
 
+      # エンジンが要らないので先に走らせる。選択行の色のコントラストと、描いた行が
+      # クリックした行と一致することは試験で落とす。見た目の良し悪しは判定できない
+      # ので、画像を成果物に残す。
+      - name: Candidate window (colours, preview)
+        run: |
+          ./tsf/Ohagey/tools/build-and-run-theme.ps1
+          if ($LASTEXITCODE -ne 0) { throw "theme selftest failed" }
+          ./tsf/Ohagey/tools/build-and-run-preview.ps1 -Sheets -OutputDir candidate-preview
+          if ($LASTEXITCODE -ne 0) { throw "candidate preview failed" }
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: candidate-preview
+          path: candidate-preview/*.png
+          if-no-files-found: error
+
       - name: Set up Swift
         uses: compnerd/gha-setup-swift@main
         with:

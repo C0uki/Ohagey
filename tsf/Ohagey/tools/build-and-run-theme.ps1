@@ -23,7 +23,7 @@ New-Item -ItemType Directory -Force $out | Out-Null
 & cl.exe /nologo /std:c++17 /EHsc /utf-8 /W4 /WX /Zi `
     /Fo"$out\" /Fd"$out\theme.pdb" /Fe"$out\theme-selftest.exe" `
     (Join-Path $here "theme-selftest.cpp") (Join-Path $here "..\CandidateTheme.cpp") `
-    /link kernel32.lib advapi32.lib
+    /link kernel32.lib user32.lib advapi32.lib
 if ($LASTEXITCODE -ne 0) { throw "build failed" }
 
 Write-Host ""

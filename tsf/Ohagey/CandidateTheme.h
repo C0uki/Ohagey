@@ -15,11 +15,14 @@ namespace Ohagey
     struct CandidateTheme
     {
         bool darkMode = false;
+        // The user has a contrast theme on. Their colours are used as they are;
+        // accent and dark mode have no say.
+        bool highContrast = false;
 
         D2D1_COLOR_F background;
         D2D1_COLOR_F text;
-        // The index number down the left: present but not competing with the
-        // candidate itself.
+        // The index number down the left, and the scroll thumb: present but not
+        // competing with the candidate itself.
         D2D1_COLOR_F secondaryText;
         D2D1_COLOR_F selectionBackground;
         D2D1_COLOR_F selectionText;
@@ -50,11 +53,25 @@ namespace Ohagey
                                                    const D2D1_COLOR_F& background,
                                                    bool darkMode);
 
-        // Black or white, whichever reads better on `background`.
+        // White where that is readable on `background`, otherwise black.
         static D2D1_COLOR_F TextOn(const D2D1_COLOR_F& background);
+
+        // The whole appearance for an ordinary theme.
+        static CandidateTheme ForAccent(const D2D1_COLOR_F& accent, bool darkMode);
+
+        // The whole appearance for a contrast theme, from its four system
+        // colours. They are the user's, and can be edited one at a time, so a
+        // pair that cannot be read is repaired rather than trusted.
+        static CandidateTheme ForHighContrast(const D2D1_COLOR_F& window,
+                                              const D2D1_COLOR_F& windowText,
+                                              const D2D1_COLOR_F& highlight,
+                                              const D2D1_COLOR_F& highlightText);
 
         // What `SelectionBackgroundFor` guarantees against the window
         // background, and what a UI component needs under WCAG.
         static const float kMinimumSelectionContrast;
+
+        // What text needs against whatever it is drawn on (WCAG AA).
+        static const float kMinimumTextContrast;
     };
 }

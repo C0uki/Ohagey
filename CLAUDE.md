@@ -271,6 +271,12 @@ clone した fork を指すと `.package(path:)` に切り替わる。
   手書きの reader が未知フィールドを飛ばし、切り詰めと過大な長さ接頭辞を弾くことを
   `build-and-run-wire.ps1` で9件確認
 
+- **候補ウィンドウは候補と DPI に合わせて大きさが変わる**(decision 0012)。
+  明・暗・ハイコントラスト × 100% / 150% の見本画像を CI が `candidate-preview` に残す。
+  **描いた行とクリックの行は同じ計算を使う**ので、行の寸法を変えるなら
+  `CandidateRenderer` の側だけを変えること。
+  ⚠️ DPI の違うモニターをまたぐ動きと、画面の下端で上に開く動きは実機で未確認
+
 - **設定アプリの4画面を CI が開いて画像を残す**(decision 0038 の追記)。XAML の
   リソース名の間違いはビルドを通り、画面を開いた時に落ちるため。見た目を変えたら
   成果物の `settings-app-screenshots` を見ること。`installer/check-settings-app.ps1`

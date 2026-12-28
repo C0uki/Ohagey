@@ -34,6 +34,18 @@ namespace Ohagey
         bool selected = false;
     };
 
+    // One page, and where it sits in the whole list.
+    struct CandidateView
+    {
+        std::vector<CandidateRow> rows;
+        // Index of rows[0] in the whole list, and the length of that list. A
+        // scroll thumb is drawn when there is more than what `rows` holds.
+        size_t first = 0;
+        size_t total = 0;
+        // For a window nothing else frames: see ApplyFluentWindowStyle.
+        bool drawBorder = false;
+    };
+
     class CandidateRenderer
     {
     public:
@@ -48,48 +60,79 @@ namespace Ohagey
         // without a candidate window.
         bool Initialize();
         void Release();
-        bool IsAvailable() const { return _dwriteFactory != nullptr && _d2dFactory != nullptr; }
+        bool IsAvailable() const
+        {
+            return _dwriteFactory != nullptr && _d2dFactory != nullptr
+                && _textFormat != nullptr && _labelFormat != nullptr;
+        }
+
+        // Lays everything out for a monitor's DPI. Rebuilds the text formats only
+        // when the value changes. False means nothing can be drawn.
+        bool SetDpi(UINT dpi);
 
         // Draws the whole window onto a window DC. `bounds` is in pixels,
         // client-relative. The fallback path; see CandidateSurface.h.
-        bool Draw(HDC dc, const RECT& bounds, const std::vector<CandidateRow>& rows);
+        bool Draw(HDC dc, const RECT& bounds, const CandidateView& view);
 
         // Draws onto a DirectComposition surface (decision 0011).
-        bool Draw(CandidateSurface& surface, const std::vector<CandidateRow>& rows);
+        bool Draw(CandidateSurface& surface, const CandidateView& view);
 
         // Draws into any Direct2D target, which is the whole of what this class
         // does; the two `Draw` overloads above differ only in where the target
         // comes from. Public so a harness can point it at its own target.
-        void DrawInto(ID2D1RenderTarget* target, float width,
-                      const std::vector<CandidateRow>& rows, const CandidateTheme& theme);
+        void DrawInto(ID2D1RenderTarget* target, const SIZE& size,
+                      const CandidateView& view, const CandidateTheme& theme);
 
-        // Height of one row, in pixels, for the window's sizing and hit
-        // testing. Derived from the font's own metrics rather than a constant.
-        int RowHeight() const;
+        // ── Geometry, in whole physical pixels ──────────────────────────────
+        //
+        // Whole pixels because the window's hit testing uses the same numbers.
+        // A fractional row height here and a rounded one there drift apart down
+        // the list, until a click near the bottom picks the row above.
 
-        // Width needed to show `text` without clipping, in pixels.
-        int MeasureTextWidth(const std::wstring& text) const;
+        int RowHeight() const { return _rowHeight; }
 
-        // Width reserved for the index column, in pixels.
-        int LabelColumnWidth() const;
+        // Where the first row starts, below the window's padding.
+        int RowsTop() const;
+
+        // The client size for `rowCount` rows whose widest text is `textWidth`.
+        SIZE WindowSize(int textWidth, int rowCount, bool scrollable) const;
+
+        // Width needed to show the text without trimming it.
+        int MeasureTextWidth(const wchar_t* text, size_t length) const;
+
+        // The widest a candidate is allowed to make the window. Anything longer
+        // is trimmed with an ellipsis.
+        int MaxTextWidth() const;
 
     private:
         bool EnsureTextFormats();
-        void DrawRow(ID2D1RenderTarget* target, const CandidateRow& row,
-                     const D2D1_RECT_F& bounds, const CandidateTheme& theme);
+        void ReleaseTextFormats();
+        int Pixels(float dips) const;
+        void DrawRow(ID2D1RenderTarget* target, ID2D1SolidColorBrush* brush,
+                     const CandidateRow& row, const D2D1_RECT_F& bounds,
+                     const CandidateTheme& theme);
+        void DrawScrollThumb(ID2D1RenderTarget* target, ID2D1SolidColorBrush* brush,
+                             const SIZE& size, const CandidateView& view,
+                             const CandidateTheme& theme);
 
         ID2D1Factory* _d2dFactory = nullptr;
         IDWriteFactory* _dwriteFactory = nullptr;
         ID2D1DCRenderTarget* _target = nullptr;
         IDWriteTextFormat* _textFormat = nullptr;
         IDWriteTextFormat* _labelFormat = nullptr;
-        float _rowHeight = 0.0f;
+        UINT _dpi = 96;
+        int _rowHeight = 0;
     };
 
     // Asks DWM for rounded corners and a Fluent backdrop (decision 0012).
     //
-    // Both attributes are Windows 11; on anything older DwmSetWindowAttribute
-    // fails and the window simply looks like it did before, which is why the
-    // result is not checked.
-    void ApplyFluentWindowStyle(HWND window);
+    // All of it is Windows 11; on anything older DwmSetWindowAttribute fails and
+    // the window keeps square corners. Returns whether DWM took the corners on,
+    // because it draws the thin border and the shadow along with them — without
+    // it, a window that has no frame of its own needs `drawBorder`.
+    bool ApplyFluentWindowStyle(HWND window);
+
+    // The DPI `window` is laid out at: its monitor's where the host application
+    // is per-monitor aware, and whatever Windows is scaling from where it is not.
+    UINT DpiForWindow(HWND window);
 }
