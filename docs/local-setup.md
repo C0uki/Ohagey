@@ -457,6 +457,19 @@ winget install JRSoftware.InnoSetup
 > `{{REPLACE-WITH-GENERATED-GUID}}` と書いたままでもコンパイルは通り、
 > リテラル文字列としてそのまま製品に入る。
 
+**組む前に `.\tools\fetch-backends.ps1` をもう一度走らせること。** 取得済みでも
+`vcomp140.dll` を足す(2026-12-28 より前に取った `backends\` には無い)。
+
+Swift ランタイムは `%LOCALAPPDATA%\Programs\Swift\Runtimes\6.3.3\usr\bin` から
+同梱する。別の場所なら `/DSwiftRuntimeDir=<dir>` で渡す。
+
+インストールしたものが単独で動くかは、ビルドツリーをどけてから確かめる
+(どけないと検査のほうが止まる。決定 0033 の 2026-12-28 の追記):
+
+```powershell
+.\installer\check-installed.ps1
+```
+
 ## 残っている注意点
 
 **ビルドが通ったことと、正しく動くことは別**。この節はその区別のためにあり、

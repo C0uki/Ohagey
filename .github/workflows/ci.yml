@@ -9,6 +9,12 @@ on:
 # 4つが実際に回っている。CI で検証できない部分は各ジョブのコメントに書いてある
 # (TSF の登録には管理者権限、設定アプリの WinUI 本体には Visual Studio が要る)。
 
+# Windows のランナーは `windows-latest` ではなく版を固定する。
+# latest は予告なく次の Visual Studio へ動く。2026-12 に VS 2026(MSVC 14.52)へ
+# 移っていて、その STL は Clang 22 以上を要求するため、Swift 6.3.3 では C++ interop が
+# まるごと通らなくなっていた。こちらは何も変えていないのに落ちる、という壊れ方。
+# 上げるときは Swift のツールチェーンと一緒に確かめること(docs/local-setup.md)。
+
 permissions:
   contents: read
 
@@ -55,7 +61,7 @@ jobs:
   # 確認すること。
   engine:
     name: engine — swift build & test (Windows x64)
-    runs-on: windows-latest
+    runs-on: windows-2022
     steps:
       - uses: actions/checkout@v4
 
@@ -112,10 +118,34 @@ jobs:
       # symbolic link, and creating one needs Developer Mode or elevation. It
       # fails on an ordinary machine with I/O error 512 and leaves nothing
       # behind, which is why ohagey.iss names the triple too (decision 0033).
+      #
+      # `*.resources` は変換辞書などのリソースバンドル。exe だけ渡すと、installer
+      # ジョブは辞書の無いインストーラを組む(決定 0033、2026-12-28 の追記)。
       - uses: actions/upload-artifact@v4
         with:
           name: engine-release
-          path: engine/.build/x86_64-unknown-windows-msvc/release/OhageyEngine.exe
+          path: |
+            engine/.build/x86_64-unknown-windows-msvc/release/OhageyEngine.exe
+            engine/.build/x86_64-unknown-windows-msvc/release/*.resources
+          include-hidden-files: true
+          if-no-files-found: error
+
+      # エンジンをビルドしたツールチェーンのランタイム。installer ジョブには
+      # Swift を入れない — 入れると、同梱し忘れても PATH から見つかってしまう。
+      - name: Collect the Swift runtime
+        run: |
+          $core = (Get-Command swiftCore.dll -ErrorAction SilentlyContinue)?.Source
+          if (-not $core) { throw "swiftCore.dll not found on PATH" }
+          $dir = Split-Path $core -Parent
+          Write-Host "runtime: $dir"
+          if (-not (Test-Path "$dir\Foundation.dll")) { throw "no Foundation.dll beside $core" }
+          New-Item -ItemType Directory swift-runtime | Out-Null
+          Copy-Item "$dir\*.dll" swift-runtime
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: swift-runtime
+          path: swift-runtime
           if-no-files-found: error
 
   # TSF テキストサービス (C++ / MSBuild, 決定 0002 / 0003 / 0018 / 0020)。
@@ -129,7 +159,7 @@ jobs:
   # 誰も実行しないビルド統合は壊れたまま気づかれない。
   tsf:
     name: tsf — MSBuild x64 (+ engine 連携)
-    runs-on: windows-latest
+    runs-on: windows-2022
     steps:
       - uses: actions/checkout@v4
 
@@ -213,6 +243,12 @@ jobs:
           }
           Write-Host "all four COM exports present"
 
+          # 全アプリに読み込まれる DLL なので、VC++ 再頒布可能パッケージの有無に
+          # 左右されてはいけない(決定 0033)。CRT は静的リンクしてある。
+          $imports = (dumpbin /dependents $dll) -join "`n"
+          if ($imports -match '(?i)(msvcp|vcruntime)\w*\.dll') { throw "depends on the VC++ runtime: $($matches[0])" }
+          Write-Host "no VC++ runtime dependency"
+
       # 走らせるもの: エンジンもパイプもプロファイルも要らない自己検査。
       #
       # ワイヤの試験がここにあるのは、**更新のたびに必ず混在が起きる**からである
@@ -243,7 +279,7 @@ jobs:
   # ここで守れるのは検証できる部分だけ。
   settings-app:
     name: settings-app — logic build & test
-    runs-on: windows-latest
+    runs-on: windows-2022
     steps:
       - uses: actions/checkout@v4
 
@@ -274,14 +310,21 @@ jobs:
   #
   # WinUI 3 の PRI 生成タスクは Visual Studio 側にしかなく、`dotnet build` では
   # 建たない (docs/local-setup.md)。その1行だけを `/DSkipSettingsApp` で外す。
-  # **残り4つのソースパスは本物の成果物に対して検証される。**
+  # **残りのソースパスは本物の成果物に対して検証される。**
   # 設定アプリの TFM / RID / プロジェクト配置を変えたときは手で確認すること。
   installer:
-    name: installer — iscc (パスの実物突き合わせ)
-    runs-on: windows-latest
+    name: installer — iscc とインストール後の変換
+    runs-on: windows-2022
+    timeout-minutes: 30
     needs: [engine, tsf]
     steps:
       - uses: actions/checkout@v4
+
+      # ハーネスの cl と、fetch-backends.ps1 が使う vcomp140.dll のため。
+      - name: Set up MSVC (x64)
+        uses: ilammy/msvc-dev-cmd@v1
+        with:
+          arch: x64
 
       # ohagey.iss は成果物を相対パスで参照する (`..\engine\.build\...`)。
       # artifact をそのパスへ展開すれば、スクリプト側に CI 用の分岐が要らない。
@@ -289,6 +332,11 @@ jobs:
         with:
           name: engine-release
           path: engine/.build/x86_64-unknown-windows-msvc/release
+
+      - uses: actions/download-artifact@v4
+        with:
+          name: swift-runtime
+          path: swift-runtime
 
       - uses: actions/download-artifact@v4
         with:
@@ -351,7 +399,7 @@ jobs:
             if (-not (Test-Path $path)) { throw "artifact missing: $path" }
             Write-Host "have $path"
           }
-          & $env:ISCC /DSkipSettingsApp installer\ohagey.iss
+          & $env:ISCC /DSkipSettingsApp "/DSwiftRuntimeDir=$PWD\swift-runtime" installer\ohagey.iss
           if ($LASTEXITCODE -ne 0) { throw "iscc failed" }
 
       # 設定アプリを抜いてあるので配布物ではない。**インストールしてはいけない。**
@@ -361,3 +409,25 @@ jobs:
           name: installer-without-settings-app
           path: installer/Output/ohagey-setup.exe
           if-no-files-found: error
+
+      # ここから先が、パスの突き合わせでは見つからないもの — **そもそも [Files] に
+      # 書かれていないファイル**を見つける(決定 0033、2026-12-28 の追記)。
+      - name: Install it
+        run: |
+          $setup = Start-Process installer\Output\ohagey-setup.exe -Wait -PassThru -ArgumentList `
+            "/VERYSILENT", "/SUPPRESSMSGBOXES", "/NORESTART", "/LOG=$PWD\install.log"
+          if ($setup.ExitCode -ne 0) {
+            Get-Content install.log -Tail 40
+            throw "setup exited with $($setup.ExitCode)"
+          }
+          Get-Content "$env:ProgramFiles\Ohagey\models\download.log"
+          $clsid = "HKLM:\SOFTWARE\Classes\CLSID\{D2291A80-84D8-4641-9AB2-BDD1472C846B}\InProcServer32"
+          Write-Host "registered: $((Get-ItemProperty $clsid).'(default)')"
+
+      # **ビルド元を消してから**変換させる。artifact はエンジンがビルドされたのと
+      # 同じパスに展開されるので、残しておくと辞書が無くてもそこから見つかる。
+      - name: Convert with the installed engine
+        run: |
+          Remove-Item -Recurse -Force engine\.build, swift-runtime, backends
+          ./installer/check-installed.ps1
+          if ($LASTEXITCODE -ne 0) { throw "the installed engine does not work" }

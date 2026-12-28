@@ -11,11 +11,19 @@
 ;                      default because CUDA alone is 977 MB.
 ;   /DSkipSettingsApp  leave the settings app out. For CI, which cannot build
 ;                      it — see the comment above its Source line.
+;   /DSwiftRuntimeDir=<dir>
+;                      where the Swift runtime DLLs are. Defaults to where the
+;                      Swift installer puts them; CI passes its own.
 
 #define MyAppName "Ohagey"
 #define MyAppVersion "0.0.1"
 #define MyAppPublisher "Ohagey Contributors"
 #define MyAppURL "https://github.com/C0uki/Ohagey"
+
+; The version must be the toolchain that built OhageyEngine.exe.
+#ifndef SwiftRuntimeDir
+  #define SwiftRuntimeDir GetEnv("LOCALAPPDATA") + "\Programs\Swift\Runtimes\6.3.3\usr\bin"
+#endif
 
 [Setup]
 ; Generated once, 2026-08-04. This is what Windows uses to recognise an
@@ -108,6 +116,28 @@ Source: "..\tsf\SampleIME\x64\Release\OhageyTSF.dll"; DestDir: "{app}"; Flags: r
 ; with I/O error 512 and leaves no such directory. Naming the link would make
 ; packaging fail on exactly the machines that cannot create it.
 Source: "..\engine\.build\x86_64-unknown-windows-msvc\release\OhageyEngine.exe"; DestDir: "{app}"; Flags: ignoreversion
+;
+; -- What the engine needs beside it ----------------------------------------
+;
+; The .resources directories are SwiftPM's resource bundles: the conversion
+; dictionary, the tokenizer personalisation trains with, and the tokenizer
+; library's fallback configuration. SwiftPM looks beside the executable first
+; and then at **the absolute path of the build tree**, and calls fatalError if
+; neither exists. So an install without them works perfectly on the machine
+; that built it, until the build directory is deleted -- which is how this was
+; found, months later, as an engine that died on every conversion (decision
+; 0033, 2026-12-28).
+;
+; The Swift runtime is the same trap with %PATH% in place of the build tree:
+; the engine starts wherever a Swift toolchain happens to be installed and
+; nowhere else. The directory also carries the VC++ runtime DLLs.
+;
+; installer\check-installed.ps1 is what keeps this list honest. It runs the
+; installed engine with neither fallback available.
+Source: "..\engine\.build\x86_64-unknown-windows-msvc\release\AzooKeyKanakanjiConverter_KanaKanjiConverterModuleWithDefaultDictionary.resources\*"; DestDir: "{app}\AzooKeyKanakanjiConverter_KanaKanjiConverterModuleWithDefaultDictionary.resources"; Flags: recursesubdirs createallsubdirs ignoreversion
+Source: "..\engine\.build\x86_64-unknown-windows-msvc\release\AzooKeyKanakanjiConverter_EfficientNGram.resources\*"; DestDir: "{app}\AzooKeyKanakanjiConverter_EfficientNGram.resources"; Flags: recursesubdirs createallsubdirs ignoreversion
+Source: "..\engine\.build\x86_64-unknown-windows-msvc\release\swift-transformers_Hub.resources\*"; DestDir: "{app}\swift-transformers_Hub.resources"; Flags: recursesubdirs createallsubdirs ignoreversion
+Source: "{#SwiftRuntimeDir}\*.dll"; DestDir: "{app}"; Flags: ignoreversion
 ;
 ; -- The settings app: a directory, not a file -------------------------------
 ;

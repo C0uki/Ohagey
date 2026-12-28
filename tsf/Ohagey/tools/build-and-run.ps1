@@ -10,7 +10,9 @@
 # Must NOT have an engine already running: the harness starts one against a
 # scratch profile, because the learning section confirms candidates and those
 # would otherwise be learned into the profile you type with.
-param([switch]$KeepIntermediates)
+#
+# -BuildOnly stops after compiling, for installer\check-installed.ps1.
+param([switch]$KeepIntermediates, [switch]$BuildOnly)
 
 $ErrorActionPreference = "Stop"
 $here = $PSScriptRoot
@@ -51,6 +53,7 @@ $sources = @(
     /Fo"$out\" /Fd"$out\harness.pdb" /Fe"$out\engine-roundtrip.exe" `
     $sources /link kernel32.lib user32.lib advapi32.lib shell32.lib ole32.lib
 if ($LASTEXITCODE -ne 0) { throw "build failed" }
+if ($BuildOnly) { exit 0 }
 
 Write-Host ""
 & "$out\engine-roundtrip.exe"
