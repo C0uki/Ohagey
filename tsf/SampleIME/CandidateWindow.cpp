@@ -1215,7 +1215,15 @@ BOOL CCandidateWindow::_SetSelectionInPage(int nPos)
         return FALSE;
     }
 
-    _currentSelection = *_PageIndex.GetAt(currentPage) + nPos;
+    // [Ohagey] The sample checked the digit against the whole list only, so 8 on
+    // a last page of five selected a candidate that is not there.
+    const UINT selection = *_PageIndex.GetAt(currentPage) + pos;
+    if (selection >= _candidateList.Count())
+    {
+        return FALSE;
+    }
+
+    _currentSelection = selection;
 
     return TRUE;
 }
