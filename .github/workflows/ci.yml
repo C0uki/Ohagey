@@ -118,10 +118,34 @@ jobs:
       # symbolic link, and creating one needs Developer Mode or elevation. It
       # fails on an ordinary machine with I/O error 512 and leaves nothing
       # behind, which is why ohagey.iss names the triple too (decision 0033).
+      #
+      # `*.resources` は変換辞書などのリソースバンドル。exe だけ渡すと、installer
+      # ジョブは辞書の無いインストーラを組む(決定 0033、2026-12-28 の追記)。
       - uses: actions/upload-artifact@v4
         with:
           name: engine-release
-          path: engine/.build/x86_64-unknown-windows-msvc/release/OhageyEngine.exe
+          path: |
+            engine/.build/x86_64-unknown-windows-msvc/release/OhageyEngine.exe
+            engine/.build/x86_64-unknown-windows-msvc/release/*.resources
+          include-hidden-files: true
+          if-no-files-found: error
+
+      # エンジンをビルドしたツールチェーンのランタイム。installer ジョブには
+      # Swift を入れない — 入れると、同梱し忘れても PATH から見つかってしまう。
+      - name: Collect the Swift runtime
+        run: |
+          $core = (Get-Command swiftCore.dll -ErrorAction SilentlyContinue)?.Source
+          if (-not $core) { throw "swiftCore.dll not found on PATH" }
+          $dir = Split-Path $core -Parent
+          Write-Host "runtime: $dir"
+          if (-not (Test-Path "$dir\Foundation.dll")) { throw "no Foundation.dll beside $core" }
+          New-Item -ItemType Directory swift-runtime | Out-Null
+          Copy-Item "$dir\*.dll" swift-runtime
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: swift-runtime
+          path: swift-runtime
           if-no-files-found: error
 
   # TSF テキストサービス (C++ / MSBuild, 決定 0002 / 0003 / 0018 / 0020)。
@@ -283,11 +307,18 @@ jobs:
   # **残り4つのソースパスは本物の成果物に対して検証される。**
   # 設定アプリの TFM / RID / プロジェクト配置を変えたときは手で確認すること。
   installer:
-    name: installer — iscc (パスの実物突き合わせ)
+    name: installer — iscc とインストール後の変換
     runs-on: windows-2022
+    timeout-minutes: 30
     needs: [engine, tsf]
     steps:
       - uses: actions/checkout@v4
+
+      # ハーネスの cl と、fetch-backends.ps1 が使う vcomp140.dll のため。
+      - name: Set up MSVC (x64)
+        uses: ilammy/msvc-dev-cmd@v1
+        with:
+          arch: x64
 
       # ohagey.iss は成果物を相対パスで参照する (`..\engine\.build\...`)。
       # artifact をそのパスへ展開すれば、スクリプト側に CI 用の分岐が要らない。
@@ -295,6 +326,11 @@ jobs:
         with:
           name: engine-release
           path: engine/.build/x86_64-unknown-windows-msvc/release
+
+      - uses: actions/download-artifact@v4
+        with:
+          name: swift-runtime
+          path: swift-runtime
 
       - uses: actions/download-artifact@v4
         with:
@@ -357,7 +393,7 @@ jobs:
             if (-not (Test-Path $path)) { throw "artifact missing: $path" }
             Write-Host "have $path"
           }
-          & $env:ISCC /DSkipSettingsApp installer\ohagey.iss
+          & $env:ISCC /DSkipSettingsApp "/DSwiftRuntimeDir=$PWD\swift-runtime" installer\ohagey.iss
           if ($LASTEXITCODE -ne 0) { throw "iscc failed" }
 
       # 設定アプリを抜いてあるので配布物ではない。**インストールしてはいけない。**
@@ -367,3 +403,25 @@ jobs:
           name: installer-without-settings-app
           path: installer/Output/ohagey-setup.exe
           if-no-files-found: error
+
+      # ここから先が、パスの突き合わせでは見つからないもの — **そもそも [Files] に
+      # 書かれていないファイル**を見つける(決定 0033、2026-12-28 の追記)。
+      - name: Install it
+        run: |
+          $setup = Start-Process installer\Output\ohagey-setup.exe -Wait -PassThru -ArgumentList `
+            "/VERYSILENT", "/SUPPRESSMSGBOXES", "/NORESTART", "/LOG=$PWD\install.log"
+          if ($setup.ExitCode -ne 0) {
+            Get-Content install.log -Tail 40
+            throw "setup exited with $($setup.ExitCode)"
+          }
+          Get-Content "$env:ProgramFiles\Ohagey\models\download.log"
+          $clsid = "HKLM:\SOFTWARE\Classes\CLSID\{D2291A80-84D8-4641-9AB2-BDD1472C846B}\InProcServer32"
+          Write-Host "registered: $((Get-ItemProperty $clsid).'(default)')"
+
+      # **ビルド元を消してから**変換させる。artifact はエンジンがビルドされたのと
+      # 同じパスに展開されるので、残しておくと辞書が無くてもそこから見つかる。
+      - name: Convert with the installed engine
+        run: |
+          Remove-Item -Recurse -Force engine\.build, swift-runtime, backends
+          ./installer/check-installed.ps1
+          if ($LASTEXITCODE -ne 0) { throw "the installed engine does not work" }

@@ -11,7 +11,7 @@
 # off (decision 0034, addendum 11), and a harness whose subject is off by
 # default measures nothing — this one quietly started reporting "the target did
 # not move" the moment the default changed.
-param([int]$NBest = 20, [string]$Reading = "", [string]$SeedCorpus = "", [string]$EvalSet = "", [switch]$KeepIntermediates)
+param([int]$NBest = 20, [string]$Reading = "", [string]$SeedCorpus = "", [string]$EvalSet = "", [switch]$KeepIntermediates, [switch]$BuildOnly)
 
 $ErrorActionPreference = "Stop"
 $here = $PSScriptRoot
@@ -43,6 +43,7 @@ $sources = @(
     /Fo"$out\" /Fd"$out\p13n.pdb" /Fe"$out\engine-personalization.exe" `
     $sources /link kernel32.lib user32.lib advapi32.lib shell32.lib ole32.lib
 if ($LASTEXITCODE -ne 0) { throw "build failed" }
+if ($BuildOnly) { exit 0 }
 
 Write-Host ""
 # Without the base model this harness asserts that personalisation moved the
