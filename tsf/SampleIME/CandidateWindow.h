@@ -34,6 +34,11 @@ public:
     void _Move(int x, int y);
     void _Show(BOOL isShowWnd);
 
+    // [Ohagey] Hides CBaseWindow's, to remember the text the window is placed
+    // against. The window is resized to its candidates after it was placed, and
+    // one that opened above the text has to move as well as change height.
+    HRESULT _GetWindowExtent(_In_ const RECT *prcTextExtent, _In_opt_ RECT *prcCandidateExtent, _Inout_ POINT *pptCandidate);
+
     VOID _SetTextColor(_In_ COLORREF crColor, _In_ COLORREF crBkColor);
     VOID _SetFillColor(_In_ HBRUSH hBrush);
 
@@ -76,6 +81,15 @@ private:
     // Returns FALSE when it cannot draw, so _OnPaint falls back to _DrawList.
     BOOL _DrawListWithDirectWrite(_In_ HDC dcHandle, _In_ PAINTSTRUCT *pps);
 
+    // [Ohagey] Creates the renderer on first use. FALSE means the GDI path.
+    BOOL _EnsureRenderer();
+
+    // [Ohagey] Sizes the window to its candidates at `dpi`; see _ResizeWindow.
+    void _ApplyLayout(_In_ UINT dpi);
+
+    // [Ohagey] The row of the current page under a client point, or -1.
+    int _RowFromPoint(_In_ POINT pt);
+
     void _DrawList(_In_ HDC dcHandle, _In_ UINT iIndex, _In_ RECT *prc);
     void _DrawBorder(_In_ HWND wndHandle, _In_ int cx);
     BOOL _SetSelectionOffset(_In_ int offSet);
@@ -108,6 +122,8 @@ private:
 
     TEXTMETRIC _TextMetric;
     int _cyRow;
+    int _cyRowsTop;         // [Ohagey] where the first row starts
+    int _cxScrollBar;       // [Ohagey] what the sample's scroll bar takes, or 0
     int _cxTitle;
     UINT _wndWidth;
 
@@ -133,6 +149,18 @@ private:
     // decided at CreateWindowEx time, and a window created with it cannot be
     // drawn to by GDI if composition later turns out not to work.
     Ohagey::CandidateSurface* _pSurface;
+
+    // Neither the window style nor DWM frames this window, so we draw the edge.
+    BOOL _drawOwnBorder;
+
+    // The text the window was last placed against, and where that put it. Only
+    // good while the window is still there: _Move drops it otherwise.
+    BOOL _hasTextExtent;
+    RECT _textExtent;
+    POINT _fitPoint;
+
+    // Resizing can cross to a monitor with another DPI, which resizes again.
+    BOOL _isResizing;
 
     BOOL _dontAdjustOnEmptyItemPage;
     BOOL _isStoreAppMode;
