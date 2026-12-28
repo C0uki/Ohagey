@@ -17,7 +17,6 @@ on:
 
 permissions:
   contents: read
-  actions: read
 
 jobs:
   # 決定 0008 / 0009 / 0016 の担保:
@@ -454,21 +453,10 @@ jobs:
 
       # 数字を残すだけで、遅くても落とさない。ランナーの速さは一定ではないので、
       # 比べるなら同じジョブの中で測ること。
-      - uses: actions/download-artifact@v4
-        with:
-          name: engine-release
-          path: engine-base
-          run-id: 52215998380
-          github-token: ${{ github.token }}
-
       - name: Conversion latency
         run: |
           ./tsf/Ohagey/tools/build-and-run-latency.ps1 -BuildOnly
           if ($LASTEXITCODE -ne 0) { throw "could not build the latency harness" }
-          Copy-Item engine-base\OhageyEngine.exe "$env:ProgramFiles\Ohagey\OhageyEngine-base.exe"
-          foreach ($exe in "OhageyEngine-base.exe", "OhageyEngine.exe", "OhageyEngine-base.exe", "OhageyEngine.exe") {
-            Write-Host "===== $exe"
-            $env:OHAGEY_ENGINE_PATH = "$env:ProgramFiles\Ohagey\$exe"
-            tsf\Ohagey\tools\build\engine-latency.exe
-            if ($LASTEXITCODE -ne 0) { throw "could not measure" }
-          }
+          $env:OHAGEY_ENGINE_PATH = "$env:ProgramFiles\Ohagey\OhageyEngine.exe"
+          tsf\Ohagey\tools\build\engine-latency.exe
+          if ($LASTEXITCODE -ne 0) { throw "could not measure" }
