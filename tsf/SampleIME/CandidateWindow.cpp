@@ -33,6 +33,8 @@ CCandidateWindow::CCandidateWindow(_In_ CANDWNDCALLBACK pfnCallback, _In_ void *
     _pShadowWnd = nullptr;
 
     _cyRow = CANDWND_ROW_WIDTH;
+    _cyRowsTop = 0;
+    _cxScrollBar = 0;
     _cxTitle = 0;
 
     _pVScrollBarWnd = nullptr;
@@ -43,10 +45,17 @@ CCandidateWindow::CCandidateWindow(_In_ CANDWNDCALLBACK pfnCallback, _In_ void *
 
     _isStoreAppMode = isStoreAppMode;
 
-    // [Ohagey] Built lazily on first paint; see _DrawListWithDirectWrite.
+    // [Ohagey] Built when the window is first laid out; see _EnsureRenderer.
     _pRenderer = nullptr;
     _rendererUnavailable = FALSE;
     _pSurface = nullptr;
+    _drawOwnBorder = FALSE;
+
+    _hasTextExtent = FALSE;
+    SetRectEmpty(&_textExtent);
+    _fitPoint.x = 0;
+    _fitPoint.y = 0;
+    _isResizing = FALSE;
 }
 
 //+---------------------------------------------------------------------------
@@ -123,7 +132,8 @@ BOOL CCandidateWindow::_CreateMainWindow(ATOM atom, _In_opt_ HWND parentWndHandl
     {
         exStyle |= WS_EX_NOREDIRECTIONBITMAP;
         // The border is the frame's, drawn by GDI into a redirection surface
-        // that no longer exists. DWM's rounded corners replace it.
+        // that no longer exists. DWM's rounded corners replace it, or our own
+        // line where DWM does not round.
         style &= ~WS_BORDER;
     }
     else
@@ -141,8 +151,10 @@ BOOL CCandidateWindow::_CreateMainWindow(ATOM atom, _In_opt_ HWND parentWndHandl
     }
 
     // [Ohagey] Rounded corners and the Fluent backdrop (decision 0012).
-    // Windows 11 only; older systems ignore it and keep the plain frame.
-    Ohagey::ApplyFluentWindowStyle(_GetWnd());
+    // Windows 11 only; older systems ignore it and keep the plain frame — which
+    // a composition window does not have.
+    const bool isFramedByDwm = Ohagey::ApplyFluentWindowStyle(_GetWnd());
+    _drawOwnBorder = (_pSurface && !isFramedByDwm) ? TRUE : FALSE;
 
     if (_pSurface)
     {
@@ -194,7 +206,11 @@ BOOL CCandidateWindow::_CreateVScrollWindow()
 {
     BOOL ret = FALSE;
 
-    SHELL_MODE shellMode = _isStoreAppMode ? STOREAPP : DESKTOP;
+    // [Ohagey] The sample's scroll bar is a GDI child window, and a child of a
+    // composition window has no surface to paint into. There it would be an
+    // invisible strip that swallows clicks; the renderer draws a thumb instead.
+    SHELL_MODE shellMode = (_isStoreAppMode && !_pSurface) ? STOREAPP : DESKTOP;
+    _cxScrollBar = (shellMode == STOREAPP) ? GetSystemMetrics(SM_CXVSCROLL) * 2 : 0;
     CScrollBarWindowFactory* pFactory = CScrollBarWindowFactory::Instance();
     _pVScrollBarWnd = pFactory->MakeScrollBarWindow(shellMode);
 
@@ -220,24 +236,134 @@ Exit:
     return ret;
 }
 
+//+---------------------------------------------------------------------------
+//
+// _ResizeWindow     [Ohagey]
+//
+// Sizes the window to its candidates. The sample used a fixed nine rows by
+// thirteen of the widest glyph, whatever was in the list.
+//
+//----------------------------------------------------------------------------
+
 void CCandidateWindow::_ResizeWindow()
 {
-    SIZE size = {0, 0};
+    if (_GetWnd() == nullptr || _isResizing)
+    {
+        return;
+    }
 
-    _cxTitle = max(_cxTitle, size.cx + 2 * GetSystemMetrics(SM_CXFRAME));
+    _isResizing = TRUE;
 
-    int candidateListPageCnt = _pIndexRange->Count();
-    CBaseWindow::_Resize(0, 0, _cxTitle, _cyRow * candidateListPageCnt);
+    // Twice at most: placing the window can put it on a monitor with another
+    // DPI, and it then has to be laid out for that one. Not until it settles —
+    // straddling two monitors it might never.
+    for (int pass = 0; pass < 2; pass++)
+    {
+        const UINT dpi = Ohagey::DpiForWindow(_GetWnd());
+        _ApplyLayout(dpi);
+        if (Ohagey::DpiForWindow(_GetWnd()) == dpi)
+        {
+            break;
+        }
+    }
 
-    RECT rcCandRect = {0, 0, 0, 0};
-    _GetClientRect(&rcCandRect);
+    _isResizing = FALSE;
+}
 
-    int letf = rcCandRect.right - GetSystemMetrics(SM_CXVSCROLL) * 2 - CANDWND_BORDER_WIDTH;
-    int top = rcCandRect.top + CANDWND_BORDER_WIDTH;
-    int width = GetSystemMetrics(SM_CXVSCROLL) * 2;
-    int height = rcCandRect.bottom - rcCandRect.top - CANDWND_BORDER_WIDTH * 2;
+void CCandidateWindow::_ApplyLayout(_In_ UINT dpi)
+{
+    const int pageSize = _pIndexRange->Count();
+    const int count = static_cast<int>(_candidateList.Count());
 
-    _pVScrollBarWnd->_Resize(letf, top, width, height);
+    // Pages of the same list keep the same size, so nothing jumps while paging.
+    // The window is shown before it is given any candidates; one row then.
+    const int rowCount = max(1, min(count, pageSize));
+
+    SIZE client = {0, 0};
+    if (_EnsureRenderer() && _pRenderer->SetDpi(dpi))
+    {
+        int textWidth = 0;
+        const int maxTextWidth = _pRenderer->MaxTextWidth();
+        for (int index = 0; index < count && textWidth < maxTextWidth; index++)
+        {
+            const CCandidateListItem* pItem = _candidateList.GetAt(index);
+            const int width = _pRenderer->MeasureTextWidth(
+                pItem->_ItemString.Get(), static_cast<size_t>(pItem->_ItemString.GetLength()));
+            textWidth = max(textWidth, width);
+        }
+
+        client = _pRenderer->WindowSize(textWidth, rowCount, _cxScrollBar == 0 && count > pageSize);
+        _cyRow = _pRenderer->RowHeight();
+        _cyRowsTop = _pRenderer->RowsTop();
+    }
+    else
+    {
+        _cxTitle = max(_cxTitle, 2 * GetSystemMetrics(SM_CXFRAME));
+        _cyRow = max(MulDiv(CANDWND_ROW_WIDTH, static_cast<int>(dpi), 96), static_cast<int>(_TextMetric.tmHeight));
+        _cyRowsTop = 0;
+        client.cx = _cxTitle;
+        client.cy = _cyRow * rowCount;
+    }
+    client.cx += _cxScrollBar;
+
+    // The window style may include a border, which the client area is inside of.
+    RECT frame = {0, 0, client.cx, client.cy};
+    AdjustWindowRectEx(&frame,
+        static_cast<DWORD>(GetWindowLongPtr(_GetWnd(), GWL_STYLE)), FALSE,
+        static_cast<DWORD>(GetWindowLongPtr(_GetWnd(), GWL_EXSTYLE)));
+    RECT extent = {0, 0, frame.right - frame.left, frame.bottom - frame.top};
+
+    // Never wider than the screen; the renderer trims what no longer fits.
+    MONITORINFO monitor = {};
+    monitor.cbSize = sizeof(monitor);
+    HMONITOR monitorHandle = _hasTextExtent
+        ? MonitorFromRect(&_textExtent, MONITOR_DEFAULTTONEAREST)
+        : MonitorFromWindow(_GetWnd(), MONITOR_DEFAULTTONEAREST);
+    if (GetMonitorInfo(monitorHandle, &monitor))
+    {
+        extent.right = min(extent.right, monitor.rcWork.right - monitor.rcWork.left);
+    }
+
+    UINT flags = SWP_NOACTIVATE | SWP_NOZORDER;
+    if (_hasTextExtent)
+    {
+        CBaseWindow::_GetWindowExtent(&_textExtent, &extent, &_fitPoint);
+    }
+    else
+    {
+        flags |= SWP_NOMOVE;
+    }
+    SetWindowPos(_GetWnd(), nullptr, _fitPoint.x, _fitPoint.y, extent.right, extent.bottom, flags);
+
+    if (_pVScrollBarWnd)
+    {
+        RECT rcCandRect = {0, 0, 0, 0};
+        _GetClientRect(&rcCandRect);
+
+        int left = rcCandRect.right - _cxScrollBar - CANDWND_BORDER_WIDTH;
+        int top = rcCandRect.top + CANDWND_BORDER_WIDTH;
+        int height = rcCandRect.bottom - rcCandRect.top - CANDWND_BORDER_WIDTH * 2;
+
+        _pVScrollBarWnd->_Resize(left, top, _cxScrollBar, height);
+    }
+}
+
+//+---------------------------------------------------------------------------
+//
+// _GetWindowExtent     [Ohagey]
+//
+//----------------------------------------------------------------------------
+
+HRESULT CCandidateWindow::_GetWindowExtent(_In_ const RECT *prcTextExtent, _In_opt_ RECT *prcCandidateExtent, _Inout_ POINT *pptCandidate)
+{
+    HRESULT hr = CBaseWindow::_GetWindowExtent(prcTextExtent, prcCandidateExtent, pptCandidate);
+    if (SUCCEEDED(hr) && prcCandidateExtent)
+    {
+        _textExtent = *prcTextExtent;
+        _fitPoint = *pptCandidate;
+        _hasTextExtent = TRUE;
+    }
+    return hr;
 }
 
 //+---------------------------------------------------------------------------
@@ -248,6 +374,12 @@ void CCandidateWindow::_ResizeWindow()
 
 void CCandidateWindow::_Move(int x, int y)
 {
+    // [Ohagey] Moved by hand, so the text we remember is not where it was.
+    if (x != _fitPoint.x || y != _fitPoint.y)
+    {
+        _hasTextExtent = FALSE;
+    }
+
     CBaseWindow::_Move(x, y);
 }
 
@@ -394,9 +526,21 @@ LRESULT CALLBACK CCandidateWindow::_WindowProcCallback(_In_ HWND wndHandle, UINT
 
             dcHandle = BeginPaint(wndHandle, &ps);
             _OnPaint(dcHandle, &ps);
-            _DrawBorder(wndHandle, CANDWND_BORDER_WIDTH*2);
             EndPaint(wndHandle, &ps);
         }
+        return 0;
+
+    case WM_ERASEBKGND:
+        // [Ohagey] Everything here gets painted, the scroll bar's strip by the
+        // scroll bar. The class brush is light grey, and erasing with it first
+        // flashes on each arrow key.
+        return 1;
+
+    case WM_DPICHANGED:
+        // [Ohagey] The rectangle Windows suggests is the old size scaled. Ours
+        // is measured again, because text does not scale exactly.
+        _ResizeWindow();
+        _InvalidateRect();
         return 0;
 
     case WM_SETCURSOR:
@@ -512,6 +656,39 @@ void CCandidateWindow::_OnPaint(_In_ HDC dcHandle, _In_ PAINTSTRUCT *pPaintStruc
 
 cleanup:
     SelectObject(dcHandle, hFontOld);
+
+    // [Ohagey] Only for this path. The other one is framed already, and this
+    // line is four pixels of black over the first row.
+    _DrawBorder(_GetWnd(), CANDWND_BORDER_WIDTH*2);
+}
+
+//+---------------------------------------------------------------------------
+//
+// _RowFromPoint     [Ohagey]
+//
+// The geometry the rows are drawn with, so a click lands on what is under it.
+//
+//----------------------------------------------------------------------------
+
+int CCandidateWindow::_RowFromPoint(_In_ POINT pt)
+{
+    RECT rc = {0, 0, 0, 0};
+    _GetClientRect(&rc);
+    rc.right -= _cxScrollBar;
+    rc.top += _cyRowsTop;
+
+    int currentPage = 0;
+    if (!PtInRect(&rc, pt) || _cyRow <= 0 || FAILED(_GetCurrentPage(&currentPage)))
+    {
+        return -1;
+    }
+
+    const int row = (pt.y - rc.top) / _cyRow;
+    if (row >= _pIndexRange->Count() || *_PageIndex.GetAt(currentPage) + row >= _candidateList.Count())
+    {
+        return -1;
+    }
+    return row;
 }
 
 //+---------------------------------------------------------------------------
@@ -522,39 +699,16 @@ cleanup:
 
 void CCandidateWindow::_OnLButtonDown(POINT pt)
 {
-    RECT rcWindow = {0, 0, 0, 0};;
-    _GetClientRect(&rcWindow);
-
-    int cyLine = _cyRow;
-    
-    UINT candidateListPageCnt = _pIndexRange->Count();
-    UINT index = 0;
-    int currentPage = 0;
-
-    if (FAILED(_GetCurrentPage(&currentPage)))
-    {
-        return;
-    }
-
     // Hit test on list items
-    index = *_PageIndex.GetAt(currentPage);
+    int currentPage = 0;
+    int row = _RowFromPoint(pt);
 
-    for (UINT pageCount = 0; (index < _candidateList.Count()) && (pageCount < candidateListPageCnt); index++, pageCount++)
+    if (row >= 0 && _pfnCallback && SUCCEEDED(_GetCurrentPage(&currentPage)))
     {
-        RECT rc = {0, 0, 0, 0};
-
-        rc.left = rcWindow.left;
-        rc.right = rcWindow.right - GetSystemMetrics(SM_CXVSCROLL) * 2;
-        rc.top = rcWindow.top + (pageCount * cyLine);
-        rc.bottom = rcWindow.top + ((pageCount + 1) * cyLine);
-
-        if (PtInRect(&rc, pt) && _pfnCallback)
-        {
-            SetCursor(LoadCursor(NULL, IDC_HAND));
-            _currentSelection = index;
-            _pfnCallback(_pObj, CAND_ITEM_SELECT);
-            return;
-        }
+        SetCursor(LoadCursor(NULL, IDC_HAND));
+        _currentSelection = *_PageIndex.GetAt(currentPage) + row;
+        _pfnCallback(_pObj, CAND_ITEM_SELECT);
+        return;
     }
 
     SetCursor(LoadCursor(NULL, IDC_ARROW));
@@ -608,19 +762,7 @@ void CCandidateWindow::_OnLButtonUp(POINT pt)
 
 void CCandidateWindow::_OnMouseMove(POINT pt)
 {
-    RECT rcWindow = {0, 0, 0, 0};
-
-    _GetClientRect(&rcWindow);
-
-    RECT rc = {0, 0, 0, 0};
-
-    rc.left   = rcWindow.left;
-    rc.right  = rcWindow.right - GetSystemMetrics(SM_CXVSCROLL) * 2;
-
-    rc.top    = rcWindow.top;
-    rc.bottom = rcWindow.bottom;
-
-    if (PtInRect(&rc, pt))
+    if (_RowFromPoint(pt) >= 0)
     {
         SetCursor(LoadCursor(NULL, IDC_HAND));
         return;
@@ -630,6 +772,8 @@ void CCandidateWindow::_OnMouseMove(POINT pt)
 
     if (_pVScrollBarWnd)
     {
+        RECT rc = {0, 0, 0, 0};
+
         _pVScrollBarWnd->_GetClientRect(&rc);
         MapWindowPoints(_GetWnd(), _pVScrollBarWnd->_GetWnd(), &pt, 1);
 
@@ -692,24 +836,7 @@ BOOL CCandidateWindow::_DrawListWithDirectWrite(_In_ HDC dcHandle, _In_ PAINTSTR
 {
     pPaintStruct;
 
-    if (_rendererUnavailable) return FALSE;
-
-    if (!_pRenderer)
-    {
-        _pRenderer = new (std::nothrow) Ohagey::CandidateRenderer();
-        if (!_pRenderer) return FALSE;
-
-        if (!_pRenderer->Initialize())
-        {
-            // Do not retry on every paint: if D2D could not start once it is
-            // not going to start on the next WM_PAINT either, and trying would
-            // cost the user a stutter per keystroke.
-            delete _pRenderer;
-            _pRenderer = nullptr;
-            _rendererUnavailable = TRUE;
-            return FALSE;
-        }
-    }
+    if (!_EnsureRenderer()) return FALSE;
 
     UINT currentPage = 0;
     if (FAILED(_GetCurrentPage(&currentPage))) return FALSE;
@@ -717,7 +844,12 @@ BOOL CCandidateWindow::_DrawListWithDirectWrite(_In_ HDC dcHandle, _In_ PAINTSTR
     UINT index = 0;
     _AdjustPageIndex(currentPage, index);
 
-    std::vector<Ohagey::CandidateRow> rows;
+    Ohagey::CandidateView view;
+    view.first = index;
+    // Leaving the total out leaves the thumb out, where there is a scroll bar.
+    view.total = (_cxScrollBar == 0) ? _candidateList.Count() : 0;
+    view.drawBorder = (_drawOwnBorder != FALSE);
+
     const int pageSize = _pIndexRange->Count();
     for (int position = 0;
          (index < _candidateList.Count()) && (position < pageSize);
@@ -733,7 +865,7 @@ BOOL CCandidateWindow::_DrawListWithDirectWrite(_In_ HDC dcHandle, _In_ PAINTSTR
         // CStringRange is not null-terminated, so the length has to come along.
         row.text.assign(pItem->_ItemString.Get(), (size_t)pItem->_ItemString.GetLength());
         row.selected = (_currentSelection == index);
-        rows.push_back(row);
+        view.rows.push_back(row);
     }
 
     RECT client = {};
@@ -754,16 +886,52 @@ BOOL CCandidateWindow::_DrawListWithDirectWrite(_In_ HDC dcHandle, _In_ PAINTSTR
                                    static_cast<UINT>(client.right - client.left),
                                    static_cast<UINT>(client.bottom - client.top)))
             {
+                // Half attached would look available to the next paint, which
+                // would then draw into a swap chain nothing displays.
+                _pSurface->Release();
                 return FALSE;
             }
         }
 
-        _pSurface->Resize(static_cast<UINT>(client.right - client.left),
-                          static_cast<UINT>(client.bottom - client.top));
-        return _pRenderer->Draw(*_pSurface, rows) ? TRUE : FALSE;
+        if (!_pSurface->Resize(static_cast<UINT>(client.right - client.left),
+                               static_cast<UINT>(client.bottom - client.top)))
+        {
+            // Only a lost device refuses. The next paint starts over.
+            _pSurface->Release();
+            return FALSE;
+        }
+        return _pRenderer->Draw(*_pSurface, view) ? TRUE : FALSE;
     }
 
-    return _pRenderer->Draw(dcHandle, client, rows) ? TRUE : FALSE;
+    client.right -= _cxScrollBar;
+    return _pRenderer->Draw(dcHandle, client, view) ? TRUE : FALSE;
+}
+
+//+---------------------------------------------------------------------------
+//
+// _EnsureRenderer     [Ohagey]
+//
+//----------------------------------------------------------------------------
+
+BOOL CCandidateWindow::_EnsureRenderer()
+{
+    if (_rendererUnavailable) return FALSE;
+    if (_pRenderer) return TRUE;
+
+    _pRenderer = new (std::nothrow) Ohagey::CandidateRenderer();
+    if (!_pRenderer) return FALSE;
+
+    if (!_pRenderer->Initialize())
+    {
+        // Do not retry on every paint: if D2D could not start once it is
+        // not going to start on the next WM_PAINT either, and trying would
+        // cost the user a stutter per keystroke.
+        delete _pRenderer;
+        _pRenderer = nullptr;
+        _rendererUnavailable = TRUE;
+        return FALSE;
+    }
+    return TRUE;
 }
 
 void CCandidateWindow::_DrawList(_In_ HDC dcHandle, _In_ UINT iIndex, _In_ RECT *prc)
@@ -785,7 +953,7 @@ void CCandidateWindow::_DrawList(_In_ HDC dcHandle, _In_ UINT iIndex, _In_ RECT 
         WCHAR pageCountString[lenOfPageCount] = {'\0'};
         CCandidateListItem* pItemList = nullptr;
 
-        rc.top = prc->top + pageCount * cyLine;
+        rc.top = prc->top + _cyRowsTop + pageCount * cyLine;    // [Ohagey] + _cyRowsTop
         rc.bottom = rc.top + cyLine;
 
         rc.left = prc->left + PageCountPosition * cxLine;
@@ -796,7 +964,7 @@ void CCandidateWindow::_DrawList(_In_ HDC dcHandle, _In_ UINT iIndex, _In_ RECT 
         SetBkColor(dcHandle, GetSysColor(COLOR_3DHIGHLIGHT));
 
         StringCchPrintf(pageCountString, ARRAYSIZE(pageCountString), L"%d", (LONG)*_pIndexRange->GetAt(pageCount));
-        ExtTextOut(dcHandle, PageCountPosition * cxLine, pageCount * cyLine + cyOffset, ETO_OPAQUE, &rc, pageCountString, lenOfPageCount, NULL);
+        ExtTextOut(dcHandle, PageCountPosition * cxLine, _cyRowsTop + pageCount * cyLine + cyOffset, ETO_OPAQUE, &rc, pageCountString, lenOfPageCount, NULL);
 
         rc.left = prc->left + StringPosition * cxLine;
         rc.right = prc->right;
@@ -814,11 +982,11 @@ void CCandidateWindow::_DrawList(_In_ HDC dcHandle, _In_ UINT iIndex, _In_ RECT 
         }
 
         pItemList = _candidateList.GetAt(iIndex);
-        ExtTextOut(dcHandle, StringPosition * cxLine, pageCount * cyLine + cyOffset, ETO_OPAQUE, &rc, pItemList->_ItemString.Get(), (DWORD)pItemList->_ItemString.GetLength(), NULL);
+        ExtTextOut(dcHandle, StringPosition * cxLine, _cyRowsTop + pageCount * cyLine + cyOffset, ETO_OPAQUE, &rc, pItemList->_ItemString.Get(), (DWORD)pItemList->_ItemString.GetLength(), NULL);
     }
     for (; (pageCount < candidateListPageCnt); pageCount++)
     {
-        rc.top    = prc->top + pageCount * cyLine;
+        rc.top    = prc->top + _cyRowsTop + pageCount * cyLine;
         rc.bottom = rc.top + cyLine;
 
         rc.left   = prc->left + PageCountPosition * cxLine;
@@ -960,6 +1128,9 @@ void CCandidateWindow::_SetScrollInfo(_In_ int nMax, _In_ int nPage)
     {
         _pVScrollBarWnd->_SetScrollInfo(&si);
     }
+
+    // [Ohagey] The last step of giving the window a new list.
+    _ResizeWindow();
 }
 
 //+---------------------------------------------------------------------------
