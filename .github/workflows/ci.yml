@@ -9,6 +9,12 @@ on:
 # 4つが実際に回っている。CI で検証できない部分は各ジョブのコメントに書いてある
 # (TSF の登録には管理者権限、設定アプリの WinUI 本体には Visual Studio が要る)。
 
+# Windows のランナーは `windows-latest` ではなく版を固定する。
+# latest は予告なく次の Visual Studio へ動く。2026-12 に VS 2026(MSVC 14.52)へ
+# 移っていて、その STL は Clang 22 以上を要求するため、Swift 6.3.3 では C++ interop が
+# まるごと通らなくなっていた。こちらは何も変えていないのに落ちる、という壊れ方。
+# 上げるときは Swift のツールチェーンと一緒に確かめること(docs/local-setup.md)。
+
 permissions:
   contents: read
 
@@ -55,7 +61,7 @@ jobs:
   # 確認すること。
   engine:
     name: engine — swift build & test (Windows x64)
-    runs-on: windows-latest
+    runs-on: windows-2022
     steps:
       - uses: actions/checkout@v4
 
@@ -129,7 +135,7 @@ jobs:
   # 誰も実行しないビルド統合は壊れたまま気づかれない。
   tsf:
     name: tsf — MSBuild x64 (+ engine 連携)
-    runs-on: windows-latest
+    runs-on: windows-2022
     steps:
       - uses: actions/checkout@v4
 
@@ -243,7 +249,7 @@ jobs:
   # ここで守れるのは検証できる部分だけ。
   settings-app:
     name: settings-app — logic build & test
-    runs-on: windows-latest
+    runs-on: windows-2022
     steps:
       - uses: actions/checkout@v4
 
@@ -278,7 +284,7 @@ jobs:
   # 設定アプリの TFM / RID / プロジェクト配置を変えたときは手で確認すること。
   installer:
     name: installer — iscc (パスの実物突き合わせ)
-    runs-on: windows-latest
+    runs-on: windows-2022
     needs: [engine, tsf]
     steps:
       - uses: actions/checkout@v4
