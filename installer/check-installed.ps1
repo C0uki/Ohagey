@@ -102,7 +102,10 @@ try {
     if ($haveModels) {
         Check ([bool]($output -match "zenzaiUsed: true")) "Zenzai was used"
         Write-Host "`npersonalisation"
-        & (Join-Path $tools "build\engine-personalization.exe") 20 | Out-Host
+        # Not the harness's default reading. Nothing about personalisation can
+        # move that one, because no candidate shares its first character with the
+        # top one; this is the reading its effect was shown with (decision 0034).
+        & (Join-Path $tools "build\engine-personalization.exe") 20 "ふくをきる" | Out-Host
         Check ($LASTEXITCODE -eq 0) "the installed engine trains and applies a personal model"
     }
     else {
