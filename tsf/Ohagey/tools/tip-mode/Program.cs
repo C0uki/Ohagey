@@ -6,8 +6,8 @@
 // Loads the registered DLL into this process, the way any application does. The
 // mode is asked for through TSF and nothing is typed.
 //
-// --type really types, with SendInput, into a window of its own: a reading, the
-// conversion, the commit. That goes to whatever is in front, so it refuses to
+// --type really types, with SendInput, into a window of its own: readings,
+// conversions, commits, and every bug of that kind found so far. That goes to whatever is in front, so it refuses to
 // run on a machine that is not a CI runner.
 //
 // C# although the rest of tools/ is C++: the mode check runs on a machine
@@ -168,44 +168,98 @@ static class Program
 
     static bool HasKanji(string text) => text.Any(c => c is >= '\u4E00' and <= '\u9FFF');
 
-    static void Typing()
+    /// A window with one text box, Ohagey active on it, and a keyboard.
+    sealed class Typist : IDisposable
     {
-        if (Environment.GetEnvironmentVariable("GITHUB_ACTIONS") != "true")
-            throw new Exception("this types into whatever is in front; it only runs on a CI runner");
+        readonly Form window;
+        readonly TextBoxBase box;
+        public Session Session { get; }
 
-        using var window = new Form { Text = "Ohagey tip-mode", TopMost = true, Width = 600, Height = 300 };
-        var box = new TextBox { Multiline = true, Dock = DockStyle.Fill, ImeMode = ImeMode.NoControl };
-        window.Controls.Add(box);
-        window.Show();
-        window.Activate();
-        box.Focus();
-        Pump(500);
-        Application.AddMessageFilter(new Recorder());
+        /// `rich` gives a RichEdit, which speaks TSF itself. A plain text box
+        /// goes through the system's bridge for applications that do not.
+        public Typist(bool rich = false)
+        {
+            if (Environment.GetEnvironmentVariable("GITHUB_ACTIONS") != "true")
+                throw new Exception("this types into whatever is in front; it only runs on a CI runner");
 
-        using var session = new Session(null, ownDocument: false);
-        box.Focus();
-        Pump(300);
-        Check(session.HasFocus && session.Kana, $"the window is in front and in kana mode ({session})");
-        Pump(4000);  // the engine, started by the DLL just now, loads its model
+            window = new Form { Text = "Ohagey tip-mode", TopMost = true, Width = 600, Height = 300 };
+            box = rich ? new RichTextBox() : new TextBox { Multiline = true };
+            box.Dock = DockStyle.Fill;
+            box.ImeMode = ImeMode.NoControl;
+            window.Controls.Add(box);
+            window.Show();
+            if (rich) Native32.SendMessageW(box.Handle, 0x04CC /* EM_SETEDITSTYLE */, 0x10000 /* SES_USECTF */, 0x10000);
+            window.Activate();
+            box.Focus();
+            Pump(500);
+            Application.AddMessageFilter(new Recorder());
 
-        string Try(string what, Action type)
+            Session = new Session(null, ownDocument: false);
+            box.Focus();
+            Pump(300);
+            Check(Session.HasFocus && Session.Kana, $"the window is in front and in kana mode ({Session})");
+            Pump(4000);  // the engine, started by the DLL just now, loads its model
+        }
+
+        public void Dispose() { Session.Dispose(); window.Dispose(); }
+
+        public string Text => box.Text.Trim();
+
+        public void Clear()
         {
             box.Clear();
             messages.Clear();
             Pump(100);
+        }
+
+        /// What is in the box once `type` is done and Enter has settled it.
+        public string Try(string what, Action type)
+        {
+            Clear();
             type();
             Pump(300);
             Press(System.Windows.Forms.Keys.Enter);
             Pump(400);
-            string text = box.Text.Trim();
-            Console.WriteLine($"  {what}: \"{text}\"");
+            Console.WriteLine($"  {what}: \"{Text}\"");
             foreach (string message in messages.Take(3)) Console.WriteLine($"      {message}");
-            return text;
+            return Text;
         }
 
-        void Convert() { Press(System.Windows.Forms.Keys.Space); Pump(2500); }
-        void Keys(string letters) { foreach (char c in letters) Press((Keys)char.ToUpperInvariant(c)); }
-        void Characters(string letters) { foreach (char c in letters) SendCharacter(c); }
+        public void Expect(string what, string expected, Action type)
+        {
+            string text = Try(what, type);
+            Check(text == expected, $"{what} gives {expected}");
+        }
+    }
+
+    static void Convert() { Press(System.Windows.Forms.Keys.Space); Pump(2500); }
+    static void Keys(string letters) { foreach (char c in letters) Press((Keys)char.ToUpperInvariant(c)); }
+    static void Characters(string letters) { foreach (char c in letters) SendCharacter(c); }
+
+    static void Repeat(Keys key, int times) { for (int i = 0; i < times; i++) { Press(key); Pump(150); } }
+
+    static void Shifted(Keys key)
+    {
+        Native32.keybd_event(0x10, 0x2A, 0, 0);
+        try { Press(key); } finally { Native32.keybd_event(0x10, 0x2A, 2, 0); }
+        Pump(80);
+    }
+
+    /// Presses whatever types this character on the layout in use.
+    static void Symbols(string characters)
+    {
+        foreach (char c in characters)
+        {
+            short key = Native32.VkKeyScanW(c);
+            if (key == -1) throw new Exception($"no key types {c}");
+            if ((key & 0x100) != 0) Shifted((Keys)(key & 0xFF)); else Press((Keys)(key & 0xFF));
+        }
+    }
+
+    static void Typing()
+    {
+        using var typist = new Typist();
+        string Try(string what, Action type) => typist.Try(what, type);
 
         Check(Try("kyou from a keyboard", () => Keys("kyou")) == "きょう", "a keyboard gives kana");
         Check(HasKanji(Try("  and converted", () => { Keys("kyou"); Convert(); })), "a keyboard gives kanji");
@@ -216,9 +270,119 @@ static class Program
         Check(HasKanji(Try("  with the space sent as a character too", () => { Characters("tenki "); Pump(2500); })), "so does a space sent that way");
         Check(Try("text the client has converted", () => Characters("漢字")) == "漢字", "text converted on the client arrives as it is");
 
-        session.Kana = false;
+        typist.Session.Kana = false;
         Check(Try("kyou in A, from a keyboard", () => Keys("kyou")) == "kyou", "A leaves a keyboard alone");
         Check(Try("kyou in A, as characters", () => Characters("kyou")) == "kyou", "A leaves characters alone");
+    }
+
+    // ── What has gone wrong before (decision 0033) ──────────────────────────
+    //
+    // The two below hold the DLL to what a person typing sees, one line per bug
+    // that was reported or found. They say nothing about how it is written, so
+    // that a rewrite can be held to the same.
+
+    /// Kana, backspace, symbols and the keys that switch the mode.
+    static void Editing()
+    {
+        using var typist = new Typist();
+        var session = typist.Session;
+
+        typist.Expect("ko-hi-", "こーひー", () => Symbols("ko-hi-"));
+        typist.Expect("hon", "ほん", () => Keys("hon"));
+        typist.Expect("hona", "ほな", () => Keys("hona"));
+        typist.Expect("gakkou", "がっこう", () => Keys("gakkou"));
+
+        typist.Expect("kyouha, backspace", "きょう", () => { Keys("kyouha"); Press(System.Windows.Forms.Keys.Back); });
+        typist.Expect("kyo, backspace", "き", () => { Keys("kyo"); Press(System.Windows.Forms.Keys.Back); });
+        typist.Expect("ohag, backspace", "おは", () => { Keys("ohag"); Press(System.Windows.Forms.Keys.Back); });
+        typist.Expect("ka, backspace, ki", "き", () => { Keys("ka"); Press(System.Windows.Forms.Keys.Back); Keys("ki"); });
+
+        typist.Expect("symbols", "！＠＾", () => Symbols("!@^"));
+        typist.Expect("punctuation", "、。・「」", () => Symbols(",./[]"));
+        typist.Expect("digits", "123", () => Symbols("123"));
+        typist.Expect("kyou and a full stop", "きょう。", () => Symbols("kyou."));
+
+        // Width is a mode of its own, and one that must not reach A.
+        Shifted(System.Windows.Forms.Keys.Space);
+        typist.Expect("digits, full width", "１２３", () => Symbols("123"));
+        session.Kana = false;
+        typist.Expect("A with full width left on", "a1!", () => Symbols("a1!"));
+        session.Kana = true;
+        Shifted(System.Windows.Forms.Keys.Space);
+
+        session.Kana = false;
+        typist.Expect("symbols in A", "a!@^,.-", () => Symbols("a!@^,.-"));
+        session.Kana = true;
+
+        foreach (var (name, key) in new[] { ("半角/全角", 0x19), ("半角/全角 as VK_OEM_AUTO", 0xF3), ("英数", 0xF0) })
+        {
+            Press((Keys)key);
+            Pump(200);
+            Check(!session.Kana, $"{name} switches to A ({session})");
+            Press((Keys)key);
+            Pump(200);
+            Check(session.Kana, $"  and back ({session})");
+        }
+        typist.Expect("kyou after switching", "きょう", () => Keys("kyou"));
+    }
+
+    static readonly string engineLog = Path.Combine(
+        Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "Ohagey", "engine.log");
+
+    /// The last line the engine wrote about this kind of request. Counts only:
+    /// it never records what was typed.
+    static string LastRequest(string kind)
+    {
+        using var file = new FileStream(engineLog, FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete);
+        string line = new StreamReader(file).ReadToEnd().Split('\n').LastOrDefault(l => l.Contains($" {kind} (")) ?? "(none)";
+        return line.Trim();
+    }
+
+    /// Choosing a candidate, not choosing one, and what the engine is told.
+    static void Choosing()
+    {
+        using (var typist = new Typist())
+        {
+            string Pick(string what, Action after) =>
+                typist.Try(what, () => { Keys("kouen"); Convert(); after(); });
+
+            string first = Pick("kouen, the first candidate", () => { });
+            string second = Pick("  space again", () => Repeat(System.Windows.Forms.Keys.Space, 1));
+            string third = Pick("  and again", () => Repeat(System.Windows.Forms.Keys.Space, 2));
+            Check(new[] { first, second, third }.Distinct().Count() == 3 && first != "", "space moves to the next candidate each time");
+            Check(Pick("  down, down, up", () => { Repeat(System.Windows.Forms.Keys.Down, 2); Repeat(System.Windows.Forms.Keys.Up, 1); }) == second, "the arrows move by one");
+            Check(Pick("  the digit 3", () => Symbols("3")) == third, "a digit takes that candidate");
+            string next = Pick("  the next page", () => Repeat(System.Windows.Forms.Keys.PageDown, 1));
+            Check(next != "" && next != first && next != second && next != third, "page down leaves the first page");
+            Check(LastRequest("commit").Contains("(reading 4, "), $"the engine hears of the choice: {LastRequest("commit")}");
+
+            typist.Expect("kouen, then escape", "こうえん", () => { Keys("kouen"); Convert(); Press(System.Windows.Forms.Keys.Escape); });
+            string running = Pick("kouen, then ha without Enter", () => Keys("ha"));
+            Check(running == first + "は", "typing on settles the candidate and starts the next word");
+
+            typist.Expect("kyou, never converted", "きょう", () => Keys("kyou"));
+            Check(LastRequest("commit").Contains("(reading 3, text 3, "), $"the engine hears of that too: {LastRequest("commit")}");
+        }
+
+        using (var typist = new Typist(rich: true))
+        {
+            typist.Expect("kyou in a RichEdit", "きょう", () => Keys("kyou"));
+            typist.Clear();
+            Keys("kawa");
+            Press(System.Windows.Forms.Keys.Enter);
+            Pump(300);
+            Keys("hashi");
+            Convert();
+            Check(LastRequest("convert").Contains("(reading 2, preceding 2, "), $"the text before it goes along: {LastRequest("convert")}");
+            Press(System.Windows.Forms.Keys.Enter);
+            Pump(300);
+            Press(System.Windows.Forms.Keys.Enter);
+            Keys("hashi");
+            Convert();
+            Check(LastRequest("convert").Contains("(reading 2, preceding 0, "), $"but not across a line break: {LastRequest("convert")}");
+            Press(System.Windows.Forms.Keys.Enter);
+            Pump(300);
+        }
     }
 
     [STAThread]
@@ -231,18 +395,21 @@ static class Program
             case "unset": return Run(() => Mode("with no conversion mode set", null));
             case "stale": return Run(() => Mode("after an input method that left it alphanumeric", 0));
             case "type": return Run(Typing);
+            case "edit": return Run(Editing);
+            case "choose": return Run(Choosing);
         }
 
         // A process each, like an application. A second thread in the same
         // process does open, but its conversion mode does not follow
         // (2026-12-28, not explained), and that is not what this is about.
         List<string> cases = ["unset", "stale"];
-        if (arguments.Contains("--type")) cases.Add("type");
+        if (arguments.Contains("--type")) cases.AddRange(["type", "edit", "choose"]);
         int failed = cases.Count(name =>
         {
+            Console.WriteLine($"── {name}");
             using var child = System.Diagnostics.Process.Start(
                 new System.Diagnostics.ProcessStartInfo(Environment.ProcessPath!, name) { UseShellExecute = false })!;
-            if (!child.WaitForExit(90_000)) { child.Kill(); Console.WriteLine($"  [FAIL] {name}: no answer in 90 seconds"); }
+            if (!child.WaitForExit(150_000)) { child.Kill(); Console.WriteLine($"  [FAIL] {name}: no answer in 150 seconds"); }
             child.WaitForExit();
             return child.ExitCode != 0;
         });
@@ -307,6 +474,9 @@ static class Native32
     [DllImport("user32.dll", SetLastError = true)] public static extern uint SendInput(uint count, INPUT[] inputs, int size);
     [DllImport("user32.dll")] public static extern uint MapVirtualKeyW(uint code, uint type);
     [DllImport("user32.dll", CharSet = CharSet.Unicode)] public static extern int ToUnicode(uint key, uint scan, byte[] state, [Out] char[] text, int size, uint flags);
+    [DllImport("user32.dll")] public static extern void keybd_event(byte key, byte scan, uint flags, nuint extra);
+    [DllImport("user32.dll")] public static extern short VkKeyScanW(char character);
+    [DllImport("user32.dll", CharSet = CharSet.Unicode)] public static extern nint SendMessageW(nint window, uint message, nint wParam, nint lParam);
 }
 
 [StructLayout(LayoutKind.Sequential)]

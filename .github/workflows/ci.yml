@@ -473,8 +473,13 @@ jobs:
         run: |
           New-Item HKCU:\Software\Ohagey -Force -ErrorAction SilentlyContinue | Out-Null
           Set-ItemProperty HKCU:\Software\Ohagey DiagnosticLog 1 -Type DWord
+          # 選んだ候補を覚えると、次に同じ読みを変換したときの順番が変わる。
+          Set-ItemProperty HKCU:\Software\Ohagey LearningEnabled 0 -Type DWord
           dotnet run --project tsf\Ohagey\tools\tip-mode -c Release -- --type
           $failed = $LASTEXITCODE -ne 0
+          Remove-ItemProperty HKCU:\Software\Ohagey LearningEnabled
+          Write-Host "--- engine.log"
+          Get-Content "$env:LOCALAPPDATA\Ohagey\engine.log" -Tail 60 -ErrorAction SilentlyContinue
           Write-Host "--- tsf.log"
           Get-Content "$env:LOCALAPPDATA\Ohagey\tsf.log" -Tail 60 -ErrorAction SilentlyContinue
           Get-Process OhageyEngine -ErrorAction SilentlyContinue | Stop-Process -Force
