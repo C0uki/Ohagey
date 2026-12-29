@@ -354,6 +354,13 @@ HRESULT CKeyStateCandidate::HandleKeySelectByNumber(KeyHandlerEditSessionDTO dto
     return _pTextService->_HandleCandidateSelectByNumber(dto.ec, dto.pContext, dto.code);
 }
 
+// [Ohagey] The candidate, and then the symbol.
+HRESULT CKeyStateCandidate::HandleKeyPunctuation(KeyHandlerEditSessionDTO dto)
+{
+    _pTextService->_HandleCandidateFinalize(dto.ec, dto.pContext);
+    return _pTextService->_HandleCompositionPunctuation(dto.ec, dto.pContext, dto.wch);
+}
+
 /*
 class CKeyStatePhrase
 */

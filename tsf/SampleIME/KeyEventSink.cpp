@@ -137,6 +137,22 @@ BOOL CSampleIME::_IsKeyEaten(_In_ ITfContext *pContext, UINT codeIn, _Out_ UINT 
     CCompositionProcessorEngine *pCompositionProcessorEngine;
     pCompositionProcessorEngine = _pCompositionProcessorEngine;
 
+    // [Ohagey] A symbol while choosing settles the candidate and goes after it.
+    //
+    // Before the list gets to look at the key. It knows keys, not characters:
+    // it took ! for the digit under it and chose candidate 1, and . it did not
+    // know at all, which sent the key on to the application and turned the
+    // conversion back into kana.
+    if (_candidateMode == CANDIDATE_ORIGINAL && pCompositionProcessorEngine->IsPunctuation(wch))
+    {
+        if (pKeyState)
+        {
+            pKeyState->Category = CATEGORY_CANDIDATE;
+            pKeyState->Function = FUNCTION_PUNCTUATION;
+        }
+        return TRUE;
+    }
+
     if (isOpen)
     {
         //
