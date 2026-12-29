@@ -565,8 +565,10 @@ jobs:
         run: |
           Remove-Item "$env:LOCALAPPDATA\Ohagey\tsf.log" -ErrorAction SilentlyContinue
           $env:OHAGEY_SCREENSHOTS = "candidate-screenshots\rust"
+          Set-ItemProperty HKCU:\Software\Ohagey LearningEnabled 0 -Type DWord
           dotnet run --project tsf\Ohagey\tools\tip-mode -c Release -- --type
           $failed = $LASTEXITCODE -ne 0
+          Remove-ItemProperty HKCU:\Software\Ohagey LearningEnabled
           $log = Get-Content "$env:LOCALAPPDATA\Ohagey\tsf.log" -ErrorAction SilentlyContinue
           Write-Host "--- tsf.log"
           $log | Select-Object -Last 80
