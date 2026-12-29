@@ -1,0 +1,100 @@
+# 変換モデルを差し替える前に、今のものと比べる(決定 0008)。
+#
+# 配布物と同じインストーラを入れ、モデルのファイルだけを差し替えて同じ問題を解かせる。
+# 数字を出すだけで、良し悪しでは落とさない。
+name: Compare models
+
+on:
+  # 比べ方か候補のモデルを変えたとき。
+  pull_request:
+    paths:
+      - .github/workflows/compare-models.yml
+      - tools/compare-models.py
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  actions: read
+
+env:
+  NEW_MODEL: https://huggingface.co/Miwa-Keita/zenz-v3.2-small-gguf/resolve/ef3e66e3665fe6a19598e6578e9b88a994b647fd/ggml-model-Q5_K_M.gguf
+  NEW_SHA256: 29c223d4c23327b80fd13ebb5ab2555057a46317997d5da391584ffbef0db673
+  BENCHMARK: https://raw.githubusercontent.com/ensan-hcl/AJIMEE-Bench/401666cd56d1a570c2021798b64b6da4396bfd45/JWTD_v2/v1/evaluation_items.json
+  BENCHMARK_SHA256: e9eb668fd6aa14b1e26436f429b5550108af0a1dfd443b8cea0bcb3ab3028fca
+
+jobs:
+  compare:
+    runs-on: windows-2022
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Set up MSVC (x64)
+        uses: ilammy/msvc-dev-cmd@v1
+        with:
+          arch: x64
+
+      - name: Download the new model and the benchmark
+        run: |
+          foreach ($file in @(@($env:NEW_MODEL, "new.gguf", $env:NEW_SHA256), @($env:BENCHMARK, "items.json", $env:BENCHMARK_SHA256))) {
+            curl.exe -fsSL --retry 3 -o $file[1] $file[0]
+            if ($LASTEXITCODE -ne 0) { throw "could not download $($file[0])" }
+            if ((Get-FileHash $file[1]).Hash -ne $file[2]) { throw "not the expected file: $($file[0])" }
+          }
+
+      - name: Install Ohagey as main last built it
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          $run = gh run list --workflow ci.yml --branch main --status success --limit 1 --json databaseId --jq '.[0].databaseId'
+          Write-Host "CI run $run"
+          gh run download $run --name ohagey-setup --dir setup
+          if ($LASTEXITCODE -ne 0) { throw "no installer" }
+          $setup = Start-Process setup\ohagey-setup.exe -Wait -PassThru -ArgumentList "/VERYSILENT", "/SUPPRESSMSGBOXES", "/NORESTART"
+          if ($setup.ExitCode -ne 0) { throw "setup exited with $($setup.ExitCode)" }
+          $model = "$env:ProgramFiles\Ohagey\models\ggml-model-Q5_K_M.gguf"
+          Copy-Item $model old.gguf
+          Write-Host "old: $((Get-FileHash old.gguf).Hash)"
+
+      # 古いほうを2回。同じモデルで答えが揺れるなら、差は何も意味しない。
+      - name: Convert with each model
+        run: |
+          $installed = "$env:ProgramFiles\Ohagey"
+          foreach ($round in "old", "new", "old-again") {
+            Copy-Item "$($round -replace '-again').gguf" "$installed\models\ggml-model-Q5_K_M.gguf" -Force
+            python tools\compare-models.py measure "$installed\OhageyEngine.exe" "$round.json" items.json tsf\Ohagey\tools\eval-set.tsv
+            if ($LASTEXITCODE -ne 0) { throw "could not measure $round" }
+          }
+
+      - name: Report
+        run: |
+          Write-Host "═══ the old model against itself"
+          python tools\compare-models.py report old.json old-again.json
+          Write-Host "`n═══ old and new"
+          python tools\compare-models.py report old.json new.json
+          if ($LASTEXITCODE -ne 0) { throw "could not compare" }
+
+      # 左文脈で答えが変わるか、打鍵の長さで速さがどう変わるかは、既存の道具で見る。
+      - name: Left context and latency
+        run: |
+          $installed = "$env:ProgramFiles\Ohagey"
+          $env:OHAGEY_ENGINE_PATH = "$installed\OhageyEngine.exe"
+          ./tsf/Ohagey/tools/build-and-run-latency.ps1 -BuildOnly
+          foreach ($model in "old", "new") {
+            Write-Host "`n═══ $model"
+            Copy-Item "$model.gguf" "$installed\models\ggml-model-Q5_K_M.gguf" -Force
+            ./tsf/Ohagey/tools/build-and-run-context.ps1
+            Get-Process OhageyEngine -ErrorAction SilentlyContinue | Stop-Process -Force
+            Start-Sleep 1
+            tsf\Ohagey\tools\build\engine-latency.exe
+          }
+          exit 0
+
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: model-comparison
+          path: |
+            old.json
+            new.json
+            old-again.json
