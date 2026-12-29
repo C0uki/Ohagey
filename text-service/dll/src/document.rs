@@ -4,13 +4,14 @@
 use std::cell::Cell;
 use std::mem::ManuallyDrop;
 
-use windows::Win32::Foundation::E_FAIL;
+use windows::Win32::Foundation::{E_FAIL, HWND, RECT};
 use windows::Win32::System::Variant::VARIANT;
 use windows::Win32::UI::TextServices::{
     GUID_PROP_ATTRIBUTE, GUID_PROP_LANGID, INSERT_TEXT_AT_SELECTION_FLAGS, ITfComposition,
     ITfCompositionSink, ITfContext, ITfContextComposition, ITfEditSession, ITfEditSession_Impl,
-    ITfInsertAtSelection, ITfRange, TF_AE_NONE, TF_ANCHOR_END, TF_ANCHOR_START, TF_DEFAULT_SELECTION,
-    TF_ES_READWRITE, TF_IAS_QUERYONLY, TF_SELECTION, TF_SELECTIONSTYLE,
+    ITfInsertAtSelection, ITfRange, TF_AE_NONE, TF_ANCHOR_END, TF_ANCHOR_START,
+    TF_CONTEXT_EDIT_CONTEXT_FLAGS, TF_DEFAULT_SELECTION, TF_ES_READ, TF_ES_READWRITE, TF_ES_SYNC,
+    TF_IAS_QUERYONLY, TF_SELECTION, TF_SELECTIONSTYLE,
 };
 use windows::core::{Interface, Result, implement};
 
@@ -49,11 +50,25 @@ impl ITfEditSession_Impl for Session_Impl {
 /// Runs `body` with permission to write. At once if the application allows it,
 /// otherwise when it does: insisting does not work in Word.
 pub fn edit(context: &ITfContext, client: u32, body: impl FnOnce(&Edit) + 'static) {
+    request(context, client, TF_ES_READWRITE, body);
+}
+
+/// Runs `body` now, with permission to read, or not at all.
+pub fn read(context: &ITfContext, client: u32, body: impl FnOnce(&Edit) + 'static) {
+    request(context, client, TF_ES_SYNC | TF_ES_READ, body);
+}
+
+fn request(
+    context: &ITfContext,
+    client: u32,
+    permission: TF_CONTEXT_EDIT_CONTEXT_FLAGS,
+    body: impl FnOnce(&Edit) + 'static,
+) {
     let owned = context.clone();
     let body: Body = Box::new(move |cookie| body(&Edit { context: &owned, cookie }));
     let session: ITfEditSession = Session { body: Apartment::new(Cell::new(Some(body))) }.into();
     // SAFETY: live objects.
-    let asked = unsafe { context.RequestEditSession(client, &session, TF_ES_READWRITE) };
+    let asked = unsafe { context.RequestEditSession(client, &session, permission) };
     if let Err(error) = asked.and_then(|granted| granted.ok()) {
         log!("edit session: {}", error.code());
     }
@@ -149,6 +164,24 @@ impl Composition {
 
     pub fn erase(&self, edit: &Edit) -> Result<()> {
         unsafe { self.0.GetRange()?.SetText(edit.cookie, 0, &[]) }
+    }
+
+    /// The window that it is in, if the application says.
+    pub fn window(&self, edit: &Edit) -> Option<HWND> {
+        unsafe { edit.context.GetActiveView().and_then(|view| view.GetWnd()).ok() }
+            .filter(|window| !window.is_invalid())
+    }
+
+    /// Where it is on the screen. An application that has not arranged it yet
+    /// cannot say, and tells `ITfTextLayoutSink` when it can.
+    pub fn area(&self, edit: &Edit) -> Result<RECT> {
+        let mut area = RECT::default();
+        let mut clipped = false.into();
+        unsafe {
+            let range = self.0.GetRange()?;
+            edit.context.GetActiveView()?.GetTextExt(edit.cookie, &range, &mut area, &mut clipped)?;
+        }
+        Ok(area)
     }
 
     /// Whether the selection lies inside. True if it cannot be told.

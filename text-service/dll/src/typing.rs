@@ -1,15 +1,17 @@
 //! What is being typed, and what each action does to it.
 
 use std::cell::Cell;
+use std::rc::Rc;
 
 use ohagey_core::buffer::Buffer;
 use ohagey_core::candidates::Candidates;
 use ohagey_core::keys::{Action, Phase};
-use windows::Win32::UI::TextServices::{ITfCompositionSink, ITfContext};
+use windows::Win32::UI::TextServices::{ITfCompositionSink, ITfContext, ITfThreadMgr};
 use windows::core::Result;
 
 use crate::document::{Composition, Edit};
 use crate::engine::Engine;
+use crate::list::{Ask, CandidateList, OnAsk};
 use crate::log::log;
 
 /// One value, so that nothing else has to agree with it about whether there is
@@ -19,7 +21,8 @@ enum Typing {
     #[default]
     Idle,
     Composing(Composition, Buffer),
-    Choosing(Composition, Buffer, Candidates),
+    /// Without a list if it could not be shown. The keys work all the same.
+    Choosing(Composition, Buffer, Candidates, Option<Rc<CandidateList>>),
 }
 
 pub struct Typist {
@@ -27,6 +30,8 @@ pub struct Typist {
     /// Windows in the meantime, or anything after a fault, finds nobody typing.
     typing: Cell<Typing>,
     engine: Engine,
+    threads: ITfThreadMgr,
+    ask: OnAsk,
     /// How text looks while it is being typed.
     attribute: u32,
     /// Not on the sign-in screen, whatever the setting says (decision 0025).
@@ -34,8 +39,16 @@ pub struct Typist {
 }
 
 impl Typist {
-    pub fn new(attribute: u32, learn: bool) -> Self {
-        Self { typing: Cell::default(), engine: Engine::default(), attribute, learn }
+    /// `ask` is called when a candidate is clicked. It ends up in `answer`.
+    pub fn new(threads: &ITfThreadMgr, attribute: u32, learn: bool, ask: OnAsk) -> Self {
+        Self {
+            typing: Cell::default(),
+            engine: Engine::default(),
+            threads: threads.clone(),
+            ask,
+            attribute,
+            learn,
+        }
     }
 
     pub fn warm_up(&self) {
@@ -106,17 +119,23 @@ impl Typist {
             (Action::Convert, Typing::Composing(composition, buffer)) => {
                 let words = self.engine.convert(&buffer.reading(), &composition.preceding(edit));
                 match Candidates::new(words) {
-                    Some(candidates) => Typing::Choosing(composition, buffer, candidates),
+                    Some(candidates) => {
+                        let list = self.open_list(edit, &composition, &candidates);
+                        Typing::Choosing(composition, buffer, candidates, list)
+                    }
                     None => Typing::Composing(composition, buffer),
                 }
             }
-            (Action::Move(step), Typing::Choosing(composition, buffer, mut candidates)) => {
+            (Action::Move(step), Typing::Choosing(composition, buffer, mut candidates, list)) => {
                 candidates.step(step);
-                Typing::Choosing(composition, buffer, candidates)
+                if let Some(list) = &list {
+                    list.update(candidates.clone());
+                }
+                Typing::Choosing(composition, buffer, candidates, list)
             }
-            (Action::Choose(position), Typing::Choosing(composition, buffer, mut candidates)) => {
+            (Action::Choose(position), Typing::Choosing(composition, buffer, mut candidates, list)) => {
                 let exists = candidates.choose(position);
-                let typing = Typing::Choosing(composition, buffer, candidates);
+                let typing = Typing::Choosing(composition, buffer, candidates, list);
                 if !exists {
                     return typing;
                 }
@@ -137,13 +156,73 @@ impl Typist {
                 let text = buffer.display();
                 (composition, buffer, text)
             }
-            Typing::Choosing(composition, buffer, candidates) => {
+            Typing::Choosing(composition, buffer, candidates, list) => {
+                drop(list);
                 self.show(edit, &composition, candidates.word());
                 (composition, buffer, candidates.word().to_owned())
             }
         };
         noted("end", composition.end(edit));
         self.engine.commit(&buffer.reading(), &text, self.learn);
+    }
+
+    fn open_list(
+        &self,
+        edit: &Edit,
+        composition: &Composition,
+        candidates: &Candidates,
+    ) -> Option<Rc<CandidateList>> {
+        let area = noted("area", composition.area(edit));
+        let window = composition.window(edit);
+        let list = CandidateList::open(&self.threads, window, area, candidates.clone(), self.ask.clone());
+        noted("list", list).map(Rc::new)
+    }
+
+    /// Out of `look`, because what is done with it calls the application.
+    fn list(&self) -> Option<Rc<CandidateList>> {
+        self.look(|typing| match typing {
+            Typing::Choosing(_, _, _, list) => list.clone(),
+            _ => None,
+        })
+    }
+
+    /// Something was done with the list itself, and not with the keyboard.
+    pub fn answer(&self, edit: &Edit, ask: Ask) {
+        let typing = match (ask, self.typing.take()) {
+            (Ask::Select(index), Typing::Choosing(composition, buffer, mut candidates, list)) => {
+                if candidates.select(index)
+                    && let Some(list) = &list
+                {
+                    list.update(candidates.clone());
+                }
+                Typing::Choosing(composition, buffer, candidates, list)
+            }
+            (Ask::Settle, typing @ Typing::Choosing(..)) => {
+                self.settle(edit, typing);
+                Typing::Idle
+            }
+            // Too late: it is over.
+            (_, typing) => typing,
+        };
+        self.typing.set(typing);
+    }
+
+    /// The text may be somewhere else now.
+    pub fn moved(&self, edit: &Edit) {
+        let area = self.look(|typing| match typing {
+            Typing::Choosing(composition, ..) => composition.area(edit).ok(),
+            _ => None,
+        });
+        if let (Some(area), Some(list)) = (area, self.list()) {
+            list.put_beside(area);
+        }
+    }
+
+    /// The application came to the front, or went to the back.
+    pub fn follow_application(&self, in_front: bool) {
+        if let Some(list) = self.list() {
+            list.follow_application(in_front);
+        }
     }
 
     fn show(&self, edit: &Edit, composition: &Composition, text: &str) {
