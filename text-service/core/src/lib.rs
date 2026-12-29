@@ -4,6 +4,7 @@
 #![forbid(unsafe_code)]
 
 pub mod buffer;
+pub mod keys;
 pub mod protocol;
 pub mod romaji;
 pub mod symbols;
