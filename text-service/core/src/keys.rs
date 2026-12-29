@@ -41,11 +41,12 @@ pub enum Action {
     CommitAndPass,
     /// Taken so that the caret does not leave the text being typed.
     Swallow,
-    /// Part of a reading. If candidates are showing, it settles the chosen one
-    /// and starts the next.
+    /// Part of a reading: a letter of it, or a symbol or digit in the middle of
+    /// one. If candidates are showing, it settles the chosen one and starts the
+    /// next.
     Input(char),
-    /// Settles what is being typed, and goes into the document as it is: a
-    /// full-width symbol, digit or letter.
+    /// Goes into the document as it is, after the chosen candidate if there is
+    /// one: a full-width symbol, digit or letter.
     Insert(char),
     Backspace,
     Convert,
@@ -110,7 +111,10 @@ pub fn decide(key: Key, phase: Phase, full_width: bool) -> Action {
     };
     let widened =
         symbols::japanese(character).or_else(|| symbols::full_width(character).filter(|_| full_width));
+    let digit = Some(character).filter(|c| c.is_ascii_digit() && !key.modified);
     match (widened, phase) {
+        // Only Enter, or going on after a choice, settles anything.
+        (_, Phase::Composing) if let Some(typed) = widened.or(digit) => Action::Input(typed),
         (Some(widened), _) => Action::Insert(widened),
         (None, Phase::Idle) => Action::Pass,
         (None, _) => Action::CommitAndPass,
@@ -195,12 +199,20 @@ mod tests {
 
     #[test]
     fn symbols_widen_and_digits_do_not() {
-        for phase in [Idle, Composing, Choosing] {
+        for phase in [Idle, Choosing] {
             assert_eq!(action(shifted(0x31, '!'), phase), Action::Insert('！'));
             assert_eq!(action(key(0xBE, '.'), phase), Action::Insert('。'));
         }
         assert_eq!(action(key(0x31, '1'), Idle), Action::Pass);
-        assert_eq!(action(key(0x31, '1'), Composing), Action::CommitAndPass);
+    }
+
+    #[test]
+    fn symbols_and_digits_settle_nothing() {
+        assert_eq!(action(shifted(0x31, '!'), Composing), Action::Input('！'));
+        assert_eq!(action(key(0xBE, '.'), Composing), Action::Input('。'));
+        assert_eq!(action(key(0x31, '1'), Composing), Action::Input('1'));
+        assert_eq!(decide(key(0x31, '1'), Composing, true), Action::Input('１'));
+        assert_eq!(action(shifted(0x31, '1'), Composing), Action::CommitAndPass, "Control+1");
     }
 
     #[test]

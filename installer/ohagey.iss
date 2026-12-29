@@ -288,11 +288,46 @@ Filename: "powershell.exe"; Parameters: "-NoProfile -ExecutionPolicy Bypass -Fil
 //
 // The DLL itself still cannot be replaced while it is loaded; that is what
 // `restartreplace` on it is for, and why an update can still ask for a sign-out.
+
+// The settings app is a window somebody is looking at, so it is not closed for
+// them. But its files cannot be replaced while it runs, and finding out halfway
+// left a choice between "Retry" and "Ignore" for a file nobody has heard of
+// (decision 0033, 2026-12-29). So this asks before anything is touched.
+//
+// Asked of the file rather than of a window title: Windows refuses to open a
+// running program for writing, whoever started it and whatever it is called.
+function SettingsAppIsOpen(): Boolean;
+var
+  Path: String;
+  Stream: TFileStream;
+begin
+  Result := False;
+  Path := ExpandConstant('{app}\OhageySettings.exe');
+  if not FileExists(Path) then
+    Exit;
+  try
+    Stream := TFileStream.Create(Path, fmOpenReadWrite or fmShareDenyNone);
+    Stream.Free;
+  except
+    Result := True;
+  end;
+end;
+
 function PrepareToInstall(var NeedsRestart: Boolean): String;
 var
   ResultCode: Integer;
 begin
   Result := '';
+  while SettingsAppIsOpen() do
+    // Run silently there is nobody to ask, and it stops here.
+    if SuppressibleMsgBox('「おはぎー 設定」が開いています。' + #13#10 +
+         '閉じてから「再試行」を押してください。', mbError, MB_RETRYCANCEL, IDCANCEL) = IDCANCEL then
+    begin
+      Result := '「おはぎー 設定」が開いているため、インストールを中止しました。' +
+                '何も変更していません。';
+      Exit;
+    end;
+
   // /F because it has no window to close politely; /IM so instances in other
   // sessions on a shared machine are included. A failure is not fatal: if there
   // was nothing to kill, taskkill returns non-zero and the install proceeds as
