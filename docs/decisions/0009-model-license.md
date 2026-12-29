@@ -129,5 +129,6 @@ https://github.com/C0uki/Ohagey/releases/tag/base-lm-v1
 文面を集めて `installer/THIRD-PARTY-LICENSES.txt` に書く。**依存を足したり上げたりしたら
 走らせ直すこと** — CI は古くなったことに気づかない。
 
-**未解決**: 変換器が含む絵文字辞書(`azooKey/azooKey_emoji_dictionary_storage`)には
-ライセンスの記載が無い。同じ作者の変換器(MIT)と辞書(Apache 2.0)には記載がある。
+変換器が含む絵文字辞書(`azooKey/azooKey_emoji_dictionary_storage`)には LICENSE ファイルが
+無く、**`data/README.md` に素材ごとのライセンスが書いてある**: Mozc(BSD 3-Clause)、
+Unicode(Unicode License)、azooKey が足した分(MIT)。3つとも文面に入れた。

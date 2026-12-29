@@ -22,11 +22,15 @@ OUTPUT = os.path.join(ROOT, "installer", "THIRD-PARTY-LICENSES.txt")
 RULE = "=" * 78
 
 # What neither Package.resolved nor the settings app knows about. The
-# dictionaries are submodules of the converter. SwiftyMarisa contains
-# marisa-trie without its licence file.
+# dictionaries are submodules of the converter. The emoji one has no licence
+# file: its data/README.md names what it was made from, which is the three
+# marked "emoji". SwiftyMarisa contains marisa-trie without its licence file.
 OTHERS = [
     ("Microsoft SampleIME (Windows-classic-samples)", "microsoft/Windows-classic-samples", "main"),
     ("azooKey dictionary", "azooKey/azooKey_dictionary_storage", "main"),
+    ("Mozc (emoji readings)", "google/mozc", "master"),
+    ("Unicode emoji data and CLDR (emoji)", "unicode-org/cldr", "main"),
+    ("azooKey (emoji additions)", "azooKey/azooKey", "main"),
     ("marisa-trie (in SwiftyMarisa)", "s-yata/marisa-trie", "master"),
     ("llama.cpp", "azooKey/llama.cpp", "b4846"),
     ("Swift runtime", "swiftlang/swift", "swift-6.3.3-RELEASE"),
