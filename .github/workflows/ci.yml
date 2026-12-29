@@ -472,6 +472,11 @@ jobs:
           Write-Host "iscc: $($iscc.FullName)"
           "ISCC=$($iscc.FullName)" >> $env:GITHUB_ENV
 
+      - uses: actions/download-artifact@v4
+        with:
+          name: tsf-rust
+          path: tsf-rust
+
       - name: Compile the installer
         run: |
           # 展開した成果物が本当にそこにあるかを先に言う。iscc の
@@ -479,17 +484,28 @@ jobs:
           # artifact が来ていないのかが分からない。
           foreach ($path in @(
             "engine\.build\x86_64-unknown-windows-msvc\release\OhageyEngine.exe",
-            "tsf\SampleIME\x64\Release\OhageyTSF.dll")) {
+            "tsf\SampleIME\x64\Release\OhageyTSF.dll",
+            "tsf-rust\OhageyTSF.dll")) {
             if (-not (Test-Path $path)) { throw "artifact missing: $path" }
             Write-Host "have $path"
           }
           & $env:ISCC "/DSwiftRuntimeDir=$PWD\swift-runtime" installer\ohagey.iss
           if ($LASTEXITCODE -ne 0) { throw "iscc failed" }
+          # Rust 版を実機で試すためのもの。違うのは OhageyTSF.dll だけ。
+          & $env:ISCC "/DSwiftRuntimeDir=$PWD\swift-runtime" "/DTextServiceDll=$PWD\tsf-rust\OhageyTSF.dll" `
+            /Fohagey-setup-rust installer\ohagey.iss
+          if ($LASTEXITCODE -ne 0) { throw "iscc failed for the Rust version" }
 
       - uses: actions/upload-artifact@v4
         with:
           name: ohagey-setup
           path: installer/Output/ohagey-setup.exe
+          if-no-files-found: error
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: ohagey-setup-rust
+          path: installer/Output/ohagey-setup-rust.exe
           if-no-files-found: error
 
       # ここから先が、パスの突き合わせでは見つからないもの — **そもそも [Files] に
@@ -536,12 +552,6 @@ jobs:
       # ── Rust 版 ──
       # 配布物には入れず、インストールした物の隣に置いて登録し直す。エンジンは DLL の
       # 隣から起動される(決定 0033)。C++ 版で落ちても、こちらの結果は見たい。
-      - uses: actions/download-artifact@v4
-        if: ${{ !cancelled() }}
-        with:
-          name: tsf-rust
-          path: tsf-rust
-
       - name: Register the Rust text service
         if: ${{ !cancelled() }}
         run: |
@@ -595,6 +605,36 @@ jobs:
           foreach ($left in "HKLM:\SOFTWARE\Classes\CLSID\$id", "$profiles\{83955C0E-2C09-47A5-BCF3-F2B98E11EE8B}") {
             if (Test-Path $left) { throw "still there: $left" }
           }
+
+      # 実機と同じ入れ方: C++ 版が入っている所へ Rust 版を上書きし、また C++ 版に戻す。
+      # DLL は使われていると、差し替えも登録も次の起動まで延びる。その予約も「入った」と
+      # 数える。上で登録を解除したので、先に元に戻しておく(実機では登録されたまま)。
+      - name: Install the Rust version over it, and go back
+        if: ${{ !cancelled() }}
+        run: |
+          $installed = "$env:ProgramFiles\Ohagey\OhageyTSF.dll"
+          $clsid = "HKLM:\SOFTWARE\Classes\CLSID\{D2291A80-84D8-4641-9AB2-BDD1472C846B}\InProcServer32"
+          $register = Start-Process regsvr32 -ArgumentList "/s", "`"$installed`"" -Wait -PassThru
+          if ($register.ExitCode -ne 0) { throw "regsvr32 failed: $($register.ExitCode)" }
+          function Install($setup, $dll) {
+            $run = Start-Process $setup -Wait -PassThru -ArgumentList "/VERYSILENT", "/SUPPRESSMSGBOXES", "/NORESTART", "/LOG=$PWD\again.log"
+            if ($run.ExitCode -ne 0) { Get-Content again.log -Tail 40; throw "$setup exited with $($run.ExitCode)" }
+            Select-String -Path again.log -Pattern "OhageyTSF|regist|restart" | Select-Object -Last 20 | ForEach-Object Line
+            $registered = (Get-ItemProperty $clsid).'(default)'
+            if ($registered -ne $installed) { throw "registered $registered instead" }
+            # 予約が複数あれば、起動時に最後のものが残る。いま置いてある物より予約を先に見る。
+            # 並びは「元、先」の組で、元は `\??\C:\...` か、新しい Windows では `*1\??\C:\...`。
+            $moves = @((Get-ItemProperty "HKLM:\SYSTEM\CurrentControlSet\Control\Session Manager").PendingFileRenameOperations)
+            $source = $installed
+            for ($i = 0; $i + 1 -lt $moves.Count; $i += 2) {
+              if ($moves[$i + 1].EndsWith($installed)) { $source = $moves[$i] -replace '^.*?\\\?\?\\' }
+            }
+            if ((Get-FileHash $source).Hash -eq (Get-FileHash $dll).Hash) { Write-Host "$setup is in: $source"; return }
+            $moves | Where-Object { $_ -like "*Ohagey*" } | Write-Host
+            throw "$setup left another OhageyTSF.dll"
+          }
+          Install installer\Output\ohagey-setup-rust.exe tsf-rust\OhageyTSF.dll
+          Install installer\Output\ohagey-setup.exe tsf\SampleIME\x64\Release\OhageyTSF.dll
 
       # 数字を残すだけで、遅くても落とさない。ランナーの速さは一定ではないので、
       # 比べるなら同じジョブの中で測ること。
