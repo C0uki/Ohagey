@@ -405,12 +405,14 @@ HRESULT CLangBarItemButton::InitMenuImpl(_In_ ITfMenu *pMenu)
         return S_OK;
     }
 
-    // Windows does ask for this menu, and the style does not have to change to
-    // get it: the item is TF_LBI_STYLE_BTN_BUTTON, a left click still toggles
-    // the IME, and the menu appears on the tray item anyway. Confirmed on a
-    // real machine (decision 0038) -- it was written expecting the opposite,
-    // and TF_LBI_STYLE_BTN_MENU was deliberately not added because it would
-    // have taken the left click away from the toggle.
+    // On Windows 11 the user never sees this menu, and why is not known
+    // (decision 0038). The item itself is registered and drawn; whether the
+    // shell ever gets as far as asking for the menu has not been measured with
+    // a real click and the log switched on.
+    //
+    // Kept rather than deleted: it does no harm, and it may work where there is
+    // a language bar. The entry point that works is the Start menu shortcut the
+    // installer creates.
     pMenu->AddMenuItem(LangBarMenuItem_Settings, 0, nullptr, nullptr,
                        L"おはぎーの設定", 7, nullptr);
 
