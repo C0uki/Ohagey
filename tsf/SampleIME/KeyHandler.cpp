@@ -765,6 +765,14 @@ HRESULT CSampleIME::_HandleCompositionPunctuation(TfEditCookie ec, _In_ ITfConte
     CStringRange punctuationString;
     punctuationString.Set(&punctuation, 1);
 
+    // [Ohagey] Settle the kana first. What is typed into a composition goes
+    // inside its range, and `_HandleCancel` below erases that range: `kyou.`
+    // left nothing at all, neither きょう nor 。.
+    if (_IsComposing())
+    {
+        _HandleCompositionFinalize(ec, pContext, FALSE);
+    }
+
     // Finalize character
     hr = _AddCharAndFinalize(ec, pContext, &punctuationString);
     if (FAILED(hr))
@@ -791,6 +799,12 @@ HRESULT CSampleIME::_HandleCompositionDoubleSingleByte(TfEditCookie ec, _In_ ITf
 
     CStringRange fullWidthString;
     fullWidthString.Set(&fullWidth, 1);
+
+    // [Ohagey] The kana first, as in `_HandleCompositionPunctuation`.
+    if (_IsComposing())
+    {
+        _HandleCompositionFinalize(ec, pContext, FALSE);
+    }
 
     // Finalize character
     hr = _AddCharAndFinalize(ec, pContext, &fullWidthString);
