@@ -1,9 +1,9 @@
 //! What is being typed.
 //!
 //! The invariant: **resolved kana, then the romaji that has not resolved yet**.
-//! The unresolved part is always the trailing run of ASCII, since kana are not
-//! ASCII, so nothing else has to remember where it starts. One character here
-//! is one character on screen, and backspace drops the last one.
+//! The unresolved part is always the trailing run of Latin letters, so nothing
+//! else has to remember where it starts. One character here is one character on
+//! screen, and backspace drops the last one.
 //!
 //! A trailing lone `n` stays `n`. Turning it into ん here would leave `hona`
 //! unable to become ほな; only `display` and `reading` close it.
@@ -24,8 +24,8 @@ impl Buffer {
 
     pub fn push(&mut self, c: char) {
         if !accepts(c) {
-            // Kept as it came, rather than lost without a sign.
-            self.0.push(c);
+            // A symbol or a digit. It ends the syllable: `hon.` is ほん。
+            self.0 = self.display() + c.encode_utf8(&mut [0; 4]);
             return;
         }
         // Resolved again rather than appended to: only the converter knows that
@@ -52,7 +52,7 @@ impl Buffer {
     }
 
     fn pending_start(&self) -> usize {
-        self.0.trim_end_matches(|c: char| c.is_ascii()).len()
+        self.0.trim_end_matches(|c: char| c.is_ascii_alphabetic()).len()
     }
 }
 
@@ -98,6 +98,26 @@ mod tests {
             buffer.backspace();
             assert_eq!(buffer.display(), expected, "{keys}");
         }
+    }
+
+    #[test]
+    fn symbols_and_digits_stay_among_the_kana() {
+        for (keys, expected) in [
+            ("kyou。", "きょう。"),
+            ("hon、kyou", "ほん、きょう"),
+            ("dai1kai", "だい1かい"),
+            ("2026nenn", "2026ねん"),
+            ("hon1", "ほん1"),
+            ("ka！？", "か！？"),
+            ("k。", "k。"),
+        ] {
+            let buffer = typed(keys);
+            assert_eq!(buffer.display(), expected, "{keys}");
+            assert_eq!(buffer.reading(), expected, "{keys}");
+        }
+        let mut buffer = typed("hon。");
+        buffer.backspace();
+        assert_eq!(buffer.display(), "ほん");
     }
 
     #[test]

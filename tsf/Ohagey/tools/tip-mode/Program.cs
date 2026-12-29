@@ -310,6 +310,10 @@ static class Program
     // that was reported or found. They say nothing about how it is written, so
     // that a rewrite can be held to the same.
 
+    /// The C++ version settles the kana at every symbol and digit. The Rust one
+    /// keeps them in the text being typed, as other Japanese input methods do.
+    static readonly bool symbolsSettle = Environment.GetEnvironmentVariable("OHAGEY_SYMBOLS_SETTLE") == "1";
+
     /// Kana, backspace, symbols and the keys that switch the mode.
     static void Editing()
     {
@@ -330,8 +334,16 @@ static class Program
         typist.Expect("punctuation", "、。・「」", () => Symbols(",./[]"));
         // The symbol went in and then everything was taken for cancelled.
         typist.Expect("kyou and a full stop", "きょう。", () => Symbols("kyou."));
-        Check(LastRequest("commit").Contains("(reading 3, text 3, "), $"the engine hears of the kana: {LastRequest("commit")}");
+        int heard = symbolsSettle ? 3 : 4;
+        Check(LastRequest("commit").Contains($"(reading {heard}, text {heard}, "), $"the engine hears of it: {LastRequest("commit")}");
         typist.Expect("hon, a full stop and kyou", "ほん。きょう", () => Symbols("hon.kyou"));
+        if (!symbolsSettle)
+        {
+            string sentence = typist.Try("kyou, a full stop, and converted", () => { Symbols("kyou."); Convert(); });
+            Check(HasKanji(sentence) && sentence.EndsWith('。'), "a full stop is converted along with the word");
+            typist.Expect("kyou, a full stop, backspace, ha", "きょうは", () => { Symbols("kyou."); Press(System.Windows.Forms.Keys.Back); Keys("ha"); });
+            typist.Expect("kyou, a full stop, escape", "", () => { Symbols("kyou."); Press(System.Windows.Forms.Keys.Escape); });
+        }
 
         // Width is a mode of its own. Which one a process starts in is up to
         // Windows, so only that digits follow it and that it can be switched.
@@ -339,7 +351,7 @@ static class Program
         {
             bool wide = session.IsFullWidth;
             typist.Expect($"digits ({session})", wide ? "１２３" : "123", () => Symbols("123"));
-            if (wide) typist.Expect("kyou and a digit", "きょう１", () => Symbols("kyou1"));
+            if (wide || !symbolsSettle) typist.Expect("dai, a digit and kai", wide ? "だい１かい" : "だい1かい", () => Symbols("dai1kai"));
             Shifted(System.Windows.Forms.Keys.Space);
             Check(session.IsFullWidth != wide, $"Shift+Space switches the width ({session})");
         }

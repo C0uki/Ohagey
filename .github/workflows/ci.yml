@@ -539,6 +539,7 @@ jobs:
           # 選んだ候補を覚えると、次に同じ読みを変換したときの順番が変わる。
           Set-ItemProperty HKCU:\Software\Ohagey LearningEnabled 0 -Type DWord
           $env:OHAGEY_SCREENSHOTS = "candidate-screenshots\cpp"
+          $env:OHAGEY_SYMBOLS_SETTLE = "1"
           dotnet run --project tsf\Ohagey\tools\tip-mode -c Release -- --type
           $failed = $LASTEXITCODE -ne 0
           Remove-ItemProperty HKCU:\Software\Ohagey LearningEnabled
@@ -654,6 +655,24 @@ jobs:
           Set-ItemProperty $key AppsUseLightTheme 0 -Type DWord
           ./installer/check-settings-app.ps1 -ScreenshotDir screenshots -Label dark
           if ($LASTEXITCODE -ne 0) { throw "the settings app does not open in dark mode" }
+
+      # 開いたままだとファイルを入れ替えられない。途中で止まるのではなく、始める前に
+      # 断ること(決定 0033)。7 は「準備の段階で中止した」という Inno の終了コード。
+      - name: Refuse to install while the settings app is open
+        run: |
+          $setup = "installer\Output\ohagey-setup.exe"
+          $silent = "/VERYSILENT", "/SUPPRESSMSGBOXES", "/NORESTART"
+          $app = Start-Process "$env:ProgramFiles\Ohagey\OhageySettings.exe" -PassThru
+          Start-Sleep 5
+          if ($app.HasExited) { throw "the settings app did not stay open" }
+          $refused = (Start-Process $setup -Wait -PassThru -ArgumentList ($silent + "/LOG=$PWD\refused.log")).ExitCode
+          Stop-Process -Id $app.Id -Force
+          $app.WaitForExit()
+          $wrote = Select-String -Path refused.log -Pattern "Installing the file" -Quiet
+          Write-Host "open: exited with $refused, wrote files: $([bool]$wrote)"
+          if ($refused -ne 7 -or $wrote) { Get-Content refused.log -Tail 30; throw "setup did not stop in time" }
+          $accepted = (Start-Process $setup -Wait -PassThru -ArgumentList $silent).ExitCode
+          if ($accepted -ne 0) { throw "closed: exited with $accepted" }
 
       # 見た目の良し悪しは CI には判定できない。人が見るための画像。
       - uses: actions/upload-artifact@v4
