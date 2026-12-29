@@ -184,6 +184,12 @@ Source: "..\backends\vulkan\*.dll"; DestDir: "{app}\backends\vulkan"; Flags: ski
 ; Installed rather than run from a temporary copy, so that a repair install and
 ; a later retry from the settings app both have it to hand.
 Source: "download-model.ps1"; DestDir: "{app}"; Flags: ignoreversion
+;
+; The licences of what is packaged above ask for their text to come along.
+; tools/collect-licenses.py writes the second one.
+Source: "..\LICENSE"; DestDir: "{app}"; DestName: "LICENSE.txt"; Flags: ignoreversion
+Source: "THIRD-PARTY-LICENSES.txt"; DestDir: "{app}"; Flags: ignoreversion
+
 [Icons]
 ; The only way a user reaches the settings app.
 ;

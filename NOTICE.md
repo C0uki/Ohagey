@@ -3,6 +3,9 @@
 おはぎー(本リポジトリ)はMITライセンスです。以下のサードパーティ資産に依存・vendoring・
 ダウンロードしています。
 
+インストーラに含まれる第三者のソフトウェアのライセンス文は、
+[`installer/THIRD-PARTY-LICENSES.txt`](installer/THIRD-PARTY-LICENSES.txt) にあります。
+
 ## Microsoft SampleIME
 - リポジトリ: https://github.com/microsoft/Windows-classic-samples/tree/main/Samples/IME
 - ライセンス: MIT(リポジトリ全体のライセンス表記に基づく。上流のLICENSEファイルを参照)
@@ -24,7 +27,7 @@
 - 配布元: https://huggingface.co/Miwa-Keita/zenz-v3.1-small-gguf
 - 作者: Miwa Keita(三輪)氏
 - ライセンス: **CC-BY-SA 4.0**(上記のMIT系コードとは別のライセンスです)
-- 用途: 本リポジトリやインストーラーには同梱していません。初回起動時にHugging Faceから
+- 用途: 本リポジトリやインストーラーには同梱していません。インストール時にHugging Faceから
   直接ダウンロードします(詳細は`docs/decisions/0008-model-distribution.md`を参照)。
   設定アプリの「このソフトウェアについて」画面に帰属表示を掲載します。
 
