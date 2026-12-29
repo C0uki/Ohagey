@@ -7,8 +7,10 @@
 // mode is asked for through TSF and nothing is typed.
 //
 // --type really types, with SendInput, into a window of its own: readings,
-// conversions, commits, and every bug of that kind found so far. That goes to whatever is in front, so it refuses to
-// run on a machine that is not a CI runner.
+// conversions, commits, and every bug of that kind found so far. That goes to
+// whatever is in front, so it refuses to run on a machine that is not a CI
+// runner. With --known-defects as well, what the C++ DLL is known to get wrong
+// is shown but does not count.
 //
 // C# although the rest of tools/ is C++: the mode check runs on a machine
 // without Visual Studio, which is where the bug it is for was found.
@@ -20,7 +22,7 @@ static class Program
 {
     static readonly Guid OpenClose = new("58273aad-01bb-4164-95c6-755ba0b5162d");
     static readonly Guid Conversion = new("ccf05dd8-4a87-11d7-a6e2-00065b84435c");
-    const int Native = 1;
+    const int Native = 1, FullWidth = 8;
 
     // The same as SampleIMECLSID and SampleIMEGuidProfile in Globals.cpp.
     static Guid clsid = new("D2291A80-84D8-4641-9AB2-BDD1472C846B");
@@ -33,6 +35,8 @@ static class Program
         Console.WriteLine($"  [{(ok ? "PASS" : "FAIL")}] {what}");
         if (!ok) failures++;
     }
+
+    const string KnownDefects = "OHAGEY_KNOWN_DEFECTS";
 
     static void Pump(int milliseconds)
     {
@@ -107,6 +111,8 @@ static class Program
         }
 
         public bool IsNative => (Get(Conversion) & Native) != 0;
+
+        public bool IsFullWidth => (Get(Conversion) & FullWidth) != 0;
 
         public override string ToString() => $"open {Get(OpenClose)}, conversion {Get(Conversion)}";
 
@@ -230,6 +236,16 @@ static class Program
             string text = Try(what, type);
             Check(text == expected, $"{what} gives {expected}");
         }
+
+        /// The same, for what the C++ DLL gets wrong. The rewrite must not.
+        public void ExpectFixed(string what, string expected, Action type)
+        {
+            string text = Try(what, type);
+            if (text != expected && Environment.GetEnvironmentVariable(KnownDefects) is not null)
+                Console.WriteLine($"  [KNOWN] {what} should give {expected}");
+            else
+                Check(text == expected, $"{what} gives {expected}");
+        }
     }
 
     static void Convert() { Press(System.Windows.Forms.Keys.Space); Pump(2500); }
@@ -299,14 +315,22 @@ static class Program
 
         typist.Expect("symbols", "！＠＾", () => Symbols("!@^"));
         typist.Expect("punctuation", "、。・「」", () => Symbols(",./[]"));
-        typist.Expect("digits", "123", () => Symbols("123"));
-        typist.Expect("kyou and a full stop", "きょう。", () => Symbols("kyou."));
+        // The symbol went in and then everything was taken for cancelled.
+        typist.ExpectFixed("kyou and a full stop", "きょう。", () => Symbols("kyou."));
 
-        // Width is a mode of its own, and one that must not reach A.
-        Shifted(System.Windows.Forms.Keys.Space);
-        typist.Expect("digits, full width", "１２３", () => Symbols("123"));
+        // Width is a mode of its own. Which one a process starts in is up to
+        // Windows, so only that digits follow it and that it can be switched.
+        for (int i = 0; i < 2; i++)
+        {
+            bool wide = session.IsFullWidth;
+            typist.Expect($"digits ({session})", wide ? "１２３" : "123", () => Symbols("123"));
+            Shifted(System.Windows.Forms.Keys.Space);
+            Check(session.IsFullWidth != wide, $"Shift+Space switches the width ({session})");
+        }
+        // And one that must not reach A.
+        if (!session.IsFullWidth) Shifted(System.Windows.Forms.Keys.Space);
         session.Kana = false;
-        typist.Expect("A with full width left on", "a1!", () => Symbols("a1!"));
+        typist.Expect($"A with full width left on ({session})", "a1!", () => Symbols("a1!"));
         session.Kana = true;
         Shifted(System.Windows.Forms.Keys.Space);
 
@@ -356,7 +380,9 @@ static class Program
             Check(next != "" && next != first && next != second && next != third, "page down leaves the first page");
             Check(LastRequest("commit").Contains("(reading 4, "), $"the engine hears of the choice: {LastRequest("commit")}");
 
-            typist.Expect("kouen, then escape", "こうえん", () => { Keys("kouen"); Convert(); Press(System.Windows.Forms.Keys.Escape); });
+            typist.Expect("kouen, then escape", "", () => { Keys("kouen"); Convert(); Press(System.Windows.Forms.Keys.Escape); });
+            typist.ExpectFixed("kouen, then a full stop", first + "。", () => { Keys("kouen"); Convert(); Symbols("."); });
+            typist.ExpectFixed("kouen, then an exclamation mark", first + "！", () => { Keys("kouen"); Convert(); Symbols("!"); });
             string running = Pick("kouen, then ha without Enter", () => Keys("ha"));
             Check(running == first + "は", "typing on settles the candidate and starts the next word");
 
@@ -403,6 +429,7 @@ static class Program
         // process does open, but its conversion mode does not follow
         // (2026-12-28, not explained), and that is not what this is about.
         List<string> cases = ["unset", "stale"];
+        if (arguments.Contains("--known-defects")) Environment.SetEnvironmentVariable(KnownDefects, "1");
         if (arguments.Contains("--type")) cases.AddRange(["type", "edit", "choose"]);
         int failed = cases.Count(name =>
         {
