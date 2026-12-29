@@ -167,6 +167,9 @@ protected:
 
     //_HandleCandidateSelectByNumber
     HRESULT HandleKeySelectByNumber(KeyHandlerEditSessionDTO dto);
+
+    // [Ohagey] The candidate, and then the symbol.
+    HRESULT HandleKeyPunctuation(KeyHandlerEditSessionDTO dto);
 };
 
 class CKeyStatePhrase : public CKeyStateCategory
