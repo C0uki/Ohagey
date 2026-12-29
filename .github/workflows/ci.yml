@@ -587,8 +587,11 @@ jobs:
           $dll = "$env:ProgramFiles\Ohagey\OhageyTSF-rust.dll"
           $unregister = Start-Process regsvr32 -ArgumentList "/s", "/u", "`"$dll`"" -Wait -PassThru
           if ($unregister.ExitCode -ne 0) { throw "regsvr32 /u failed: $($unregister.ExitCode)" }
-          foreach ($left in "CLSID\{D2291A80-84D8-4641-9AB2-BDD1472C846B}", "..\Microsoft\CTF\TIP\{D2291A80-84D8-4641-9AB2-BDD1472C846B}\LanguageProfile\0x00000411") {
-            if (Test-Path "HKLM:\SOFTWARE\Classes\$left") { throw "still there: $left" }
+          # 言語のキー(0x00000411)は空になっても Windows が残す。見るのはその中。
+          $id = "{D2291A80-84D8-4641-9AB2-BDD1472C846B}"
+          $profiles = "HKLM:\SOFTWARE\Microsoft\CTF\TIP\$id\LanguageProfile\0x00000411"
+          foreach ($left in "HKLM:\SOFTWARE\Classes\CLSID\$id", "$profiles\{83955C0E-2C09-47A5-BCF3-F2B98E11EE8B}") {
+            if (Test-Path $left) { throw "still there: $left" }
           }
 
       # 数字を残すだけで、遅くても落とさない。ランナーの速さは一定ではないので、
