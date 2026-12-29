@@ -666,13 +666,39 @@ jobs:
           Start-Sleep 5
           if ($app.HasExited) { throw "the settings app did not stay open" }
           $refused = (Start-Process $setup -Wait -PassThru -ArgumentList ($silent + "/LOG=$PWD\refused.log")).ExitCode
-          Stop-Process -Id $app.Id -Force
-          $app.WaitForExit()
           $wrote = Select-String -Path refused.log -Pattern "Installing the file" -Quiet
           Write-Host "open: exited with $refused, wrote files: $([bool]$wrote)"
           if ($refused -ne 7 -or $wrote) { Get-Content refused.log -Tail 30; throw "setup did not stop in time" }
-          $accepted = (Start-Process $setup -Wait -PassThru -ArgumentList $silent).ExitCode
-          if ($accepted -ne 0) { throw "closed: exited with $accepted" }
+
+          # 人が見ている場合。頼む画面が出て、閉じて「再試行」を押せば先へ進む。
+          Add-Type -AssemblyName System.Windows.Forms, System.Drawing.Common
+          Add-Type -Namespace Ohagey -Name Dialog -MemberDefinition @'
+          [DllImport("user32.dll", CharSet = CharSet.Unicode)] public static extern IntPtr FindWindowW(string kind, string title);
+          [DllImport("user32.dll")] public static extern bool PostMessageW(IntPtr window, uint message, IntPtr first, IntPtr second);
+          '@
+          function Save-Screen($name) {
+            $area = [Windows.Forms.Screen]::PrimaryScreen.Bounds
+            $picture = [Drawing.Bitmap]::new($area.Width, $area.Height)
+            [Drawing.Graphics]::FromImage($picture).CopyFromScreen($area.Location, [Drawing.Point]::Empty, $area.Size)
+            $picture.Save("$PWD\screenshots\installer-$name.png")
+          }
+          $asking = Start-Process $setup -PassThru -ArgumentList "/SILENT", "/NORESTART"
+          $question = [IntPtr]::Zero
+          for ($i = 0; $i -lt 30 -and $question -eq [IntPtr]::Zero; $i++) {
+            Start-Sleep 1
+            $question = [Ohagey.Dialog]::FindWindowW("#32770", "セットアップ")
+          }
+          Start-Sleep 1
+          Save-Screen asks
+          if ($question -eq [IntPtr]::Zero) { throw "setup did not ask to close the settings app" }
+          Stop-Process -Id $app.Id -Force
+          $app.WaitForExit()
+          # 0x466 は TDM_CLICK_BUTTON、4 は IDRETRY。クリックと違い、手前の窓でなくても届く。
+          [void][Ohagey.Dialog]::PostMessageW($question, 0x466, [IntPtr]4, [IntPtr]::Zero)
+          Start-Sleep 3
+          Save-Screen progress
+          if (-not $asking.WaitForExit(240000)) { Save-Screen stuck; throw "setup did not finish" }
+          if ($asking.ExitCode -ne 0) { throw "closed: exited with $($asking.ExitCode)" }
 
       # 見た目の良し悪しは CI には判定できない。人が見るための画像。
       - uses: actions/upload-artifact@v4
