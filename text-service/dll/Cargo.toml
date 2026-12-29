@@ -1,0 +1,25 @@
+[package]
+name = "ohagey-tsf"
+description = "The Ohagey text service"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[lib]
+crate-type = ["cdylib"]
+name = "OhageyTSF"
+
+[dependencies]
+windows = { version = "=0.101.0", features = [
+    "Win32_Foundation",
+    "Win32_System_Diagnostics_Debug",
+    "Win32_UI_TextServices",
+] }
+windows-core = "=0.101.0"
+
+[build-dependencies]
+cc = "1.16"
+
+[lints]
+workspace = true
