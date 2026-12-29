@@ -316,7 +316,9 @@ static class Program
         typist.Expect("symbols", "！＠＾", () => Symbols("!@^"));
         typist.Expect("punctuation", "、。・「」", () => Symbols(",./[]"));
         // The symbol went in and then everything was taken for cancelled.
-        typist.ExpectFixed("kyou and a full stop", "きょう。", () => Symbols("kyou."));
+        typist.Expect("kyou and a full stop", "きょう。", () => Symbols("kyou."));
+        Check(LastRequest("commit").Contains("(reading 3, text 3, "), $"the engine hears of the kana: {LastRequest("commit")}");
+        typist.Expect("hon, a full stop and kyou", "ほん。きょう", () => Symbols("hon.kyou"));
 
         // Width is a mode of its own. Which one a process starts in is up to
         // Windows, so only that digits follow it and that it can be switched.
@@ -324,6 +326,7 @@ static class Program
         {
             bool wide = session.IsFullWidth;
             typist.Expect($"digits ({session})", wide ? "１２３" : "123", () => Symbols("123"));
+            if (wide) typist.Expect("kyou and a digit", "きょう１", () => Symbols("kyou1"));
             Shifted(System.Windows.Forms.Keys.Space);
             Check(session.IsFullWidth != wide, $"Shift+Space switches the width ({session})");
         }
