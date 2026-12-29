@@ -1,0 +1,39 @@
+#pragma code_page(65001)
+
+// The numbers are the ones in src/ids.rs.
+12 ICON "ohagey.ico"
+21 ICON "kana.ico"
+22 ICON "latin.ico"
+24 ICON "full-width.ico"
+25 ICON "half-width.ico"
+29 ICON "kana-dark.ico"
+30 ICON "latin-dark.ico"
+
+1 VERSIONINFO
+FILEVERSION 0,0,1,0
+PRODUCTVERSION 0,0,1,0
+FILEFLAGSMASK 0x3fL
+FILEFLAGS 0x0L
+FILEOS 0x40004L
+FILETYPE 0x2L
+FILESUBTYPE 0x0L
+BEGIN
+    BLOCK "StringFileInfo"
+    BEGIN
+        BLOCK "040904b0"
+        BEGIN
+            VALUE "CompanyName", "Ohagey Contributors"
+            VALUE "FileDescription", "Ohagey Japanese IME text service"
+            VALUE "FileVersion", "0.0.1.0"
+            VALUE "InternalName", "OhageyTSF.dll"
+            VALUE "LegalCopyright", "Copyright (c) 2026 Ohagey Contributors. MIT licensed."
+            VALUE "OriginalFilename", "OhageyTSF.dll"
+            VALUE "ProductName", "Ohagey"
+            VALUE "ProductVersion", "0.0.1.0"
+        END
+    END
+    BLOCK "VarFileInfo"
+    BEGIN
+        VALUE "Translation", 0x409, 1200
+    END
+END

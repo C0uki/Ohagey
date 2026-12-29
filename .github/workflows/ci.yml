@@ -318,6 +318,12 @@ jobs:
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
           Get-Item target\release\OhageyTSF.dll | Select-Object Name, Length
 
+      - uses: actions/upload-artifact@v4
+        with:
+          name: tsf-rust
+          path: text-service/target/release/OhageyTSF.dll
+          if-no-files-found: error
+
   # 設定アプリ（決定 0013 / 0035 / 0036）。
   #
   # ロジックのテストは、設定スキーマと辞書フォーマットが Swift 側と C# 側の
@@ -381,7 +387,7 @@ jobs:
     name: installer — iscc とインストール後の変換
     runs-on: windows-2022
     timeout-minutes: 30
-    needs: [engine, tsf, settings-app]
+    needs: [engine, tsf, text-service, settings-app]
     steps:
       - uses: actions/checkout@v4
 
@@ -517,6 +523,59 @@ jobs:
           Get-Content "$env:LOCALAPPDATA\Ohagey\tsf.log" -Tail 60 -ErrorAction SilentlyContinue
           Get-Process OhageyEngine -ErrorAction SilentlyContinue | Stop-Process -Force
           if ($failed) { throw "typing with the installed Ohagey does not work" }
+
+      # ── Rust 版 ──
+      # 配布物には入れず、インストールした物の隣に置いて登録し直す。エンジンは DLL の
+      # 隣から起動される(決定 0033)。C++ 版で落ちても、こちらの結果は見たい。
+      - uses: actions/download-artifact@v4
+        if: ${{ !cancelled() }}
+        with:
+          name: tsf-rust
+          path: tsf-rust
+
+      - name: Register the Rust text service
+        if: ${{ !cancelled() }}
+        run: |
+          $exports = (dumpbin /exports tsf-rust\OhageyTSF.dll) -join "`n"
+          foreach ($name in "DllGetClassObject", "DllCanUnloadNow", "DllRegisterServer", "DllUnregisterServer") {
+            if ($exports -notmatch $name) { throw "missing export: $name" }
+          }
+          if ($exports -notmatch '\b4 number of names') { throw "exports more than the four:`n$exports" }
+          $imports = (dumpbin /dependents tsf-rust\OhageyTSF.dll) -join "`n"
+          if ($imports -match '(?i)(msvcp|vcruntime)\w*\.dll') { throw "depends on the VC++ runtime: $($matches[0])" }
+
+          $dll = "$env:ProgramFiles\Ohagey\OhageyTSF-rust.dll"
+          Copy-Item tsf-rust\OhageyTSF.dll $dll
+          $register = Start-Process regsvr32 -ArgumentList "/s", "`"$dll`"" -Wait -PassThru
+          if ($register.ExitCode -ne 0) { throw "regsvr32 failed: $($register.ExitCode)" }
+          $registered = (Get-ItemProperty "HKLM:\SOFTWARE\Classes\CLSID\{D2291A80-84D8-4641-9AB2-BDD1472C846B}\InProcServer32").'(default)'
+          if ($registered -ne $dll) { throw "registered $registered instead" }
+
+      - name: Type with the Rust text service
+        if: ${{ !cancelled() }}
+        run: |
+          Remove-Item "$env:LOCALAPPDATA\Ohagey\tsf.log" -ErrorAction SilentlyContinue
+          dotnet run --project tsf\Ohagey\tools\tip-mode -c Release -- --type
+          $failed = $LASTEXITCODE -ne 0
+          $log = Get-Content "$env:LOCALAPPDATA\Ohagey\tsf.log" -ErrorAction SilentlyContinue
+          Write-Host "--- tsf.log"
+          $log | Select-Object -Last 80
+          Get-Process OhageyEngine -ErrorAction SilentlyContinue | Stop-Process -Force
+          if ($failed) { throw "typing with the Rust text service does not work" }
+          if (-not ($log -match 'module: .*OhageyTSF-rust\.dll')) { throw "that was not the Rust text service" }
+
+      - name: Unregister the Rust text service
+        if: ${{ !cancelled() }}
+        run: |
+          $dll = "$env:ProgramFiles\Ohagey\OhageyTSF-rust.dll"
+          $unregister = Start-Process regsvr32 -ArgumentList "/s", "/u", "`"$dll`"" -Wait -PassThru
+          if ($unregister.ExitCode -ne 0) { throw "regsvr32 /u failed: $($unregister.ExitCode)" }
+          # 言語のキー(0x00000411)は空になっても Windows が残す。見るのはその中。
+          $id = "{D2291A80-84D8-4641-9AB2-BDD1472C846B}"
+          $profiles = "HKLM:\SOFTWARE\Microsoft\CTF\TIP\$id\LanguageProfile\0x00000411"
+          foreach ($left in "HKLM:\SOFTWARE\Classes\CLSID\$id", "$profiles\{83955C0E-2C09-47A5-BCF3-F2B98E11EE8B}") {
+            if (Test-Path $left) { throw "still there: $left" }
+          }
 
       # 数字を残すだけで、遅くても落とさない。ランナーの速さは一定ではないので、
       # 比べるなら同じジョブの中で測ること。
