@@ -622,15 +622,15 @@ jobs:
             Select-String -Path again.log -Pattern "OhageyTSF|regist|restart" | Select-Object -Last 20 | ForEach-Object Line
             $registered = (Get-ItemProperty $clsid).'(default)'
             if ($registered -ne $installed) { throw "registered $registered instead" }
-            $wanted = (Get-FileHash $dll).Hash
-            if ((Get-FileHash $installed).Hash -eq $wanted) { Write-Host "$setup is in"; return }
-            $moves = (Get-ItemProperty "HKLM:\SYSTEM\CurrentControlSet\Control\Session Manager").PendingFileRenameOperations
+            # 予約が複数あれば、起動時に最後のものが残る。いま置いてある物より予約を先に見る。
+            # 並びは「元、先」の組で、元は `\??\C:\...` か、新しい Windows では `*1\??\C:\...`。
+            $moves = @((Get-ItemProperty "HKLM:\SYSTEM\CurrentControlSet\Control\Session Manager").PendingFileRenameOperations)
+            $source = $installed
             for ($i = 0; $i + 1 -lt $moves.Count; $i += 2) {
-              $from = $moves[$i] -replace '^\\\?\?\\'
-              if ($moves[$i + 1] -like "*$installed" -and (Test-Path $from) -and (Get-FileHash $from).Hash -eq $wanted) {
-                Write-Host "$setup waits for the next start"; return
-              }
+              if ($moves[$i + 1].EndsWith($installed)) { $source = $moves[$i] -replace '^.*?\\\?\?\\' }
             }
+            if ((Get-FileHash $source).Hash -eq (Get-FileHash $dll).Hash) { Write-Host "$setup is in: $source"; return }
+            $moves | Where-Object { $_ -like "*Ohagey*" } | Write-Host
             throw "$setup left another OhageyTSF.dll"
           }
           Install installer\Output\ohagey-setup-rust.exe tsf-rust\OhageyTSF.dll
