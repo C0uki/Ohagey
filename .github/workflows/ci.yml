@@ -285,6 +285,39 @@ jobs:
           path: tsf/SampleIME/x64/Release/OhageyTSF.dll
           if-no-files-found: error
 
+  # TSF の Rust 版。揃うまで配るのは上の tsf ジョブの C++ 版。
+  text-service:
+    name: text-service — Rust 版の TSF
+    runs-on: windows-2022
+    defaults:
+      run:
+        working-directory: text-service
+    steps:
+      - uses: actions/checkout@v4
+      - name: Install Rust
+        # 版は text-service/rust-toolchain.toml が決める。
+        run: rustup toolchain install
+
+      - name: Format
+        run: cargo fmt --check
+
+      - name: Clippy
+        run: cargo clippy --locked --workspace --all-targets -- -D warnings
+
+      # 最適化の有無で両方走らせる。落ちた時にアプリを巻き込まない仕組み
+      # (決定 0017) は、コンパイラーがコードをどう並べるかに左右されうる。
+      - name: Test
+        run: |
+          cargo test --locked --workspace
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          cargo test --locked --workspace --release
+
+      - name: Build the DLL
+        run: |
+          cargo build --locked --release
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          Get-Item target\release\OhageyTSF.dll | Select-Object Name, Length
+
   # 設定アプリ（決定 0013 / 0035 / 0036）。
   #
   # ロジックのテストは、設定スキーマと辞書フォーマットが Swift 側と C# 側の

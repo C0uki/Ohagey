@@ -1,0 +1,25 @@
+# The TSF text service in Rust. It replaces the C++ in tsf/ once it types as
+# well as that does; until then tsf/ is what ships.
+[workspace]
+resolver = "3"
+members = ["core", "dll"]
+
+[workspace.package]
+version = "0.0.1"
+edition = "2024"
+license = "MIT"
+publish = false
+
+[workspace.lints.rust]
+unsafe_op_in_unsafe_fn = "deny"
+
+# This runs inside other people's applications. A panic is caught at the
+# boundary (dll/src/guard.rs), which needs unwinding.
+[profile.dev]
+panic = "unwind"
+
+[profile.release]
+panic = "unwind"
+lto = "fat"
+codegen-units = 1
+opt-level = "s"
