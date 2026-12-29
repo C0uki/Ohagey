@@ -64,7 +64,11 @@ azooKey自体はiOS・macOSではすでに快適に動いています。Windows�
 
 ## 現在のステータス
 
-🚧 まだ雛形段階です。アーキテクチャは確定済み、実装はこれから進めます。
+メモ帳、ブラウザ、Microsoft Store アプリなどで日本語を打てます。
+[リリース](https://github.com/C0uki/Ohagey/releases/latest)から `ohagey-setup.exe` をダウンロードして開いてください。
+Windows 10 / 11 の 64 ビット版(x64)が必要です。
+
+`tsf/` は Rust で作り直している途中です(`text-service/`)。配布しているのは C++ 版です。
 
 ## ライセンス
 
@@ -75,11 +79,14 @@ azooKey自体はiOS・macOSではすでに快適に動いています。Windows�
 - Microsoft SampleIME(Windows-classic-samples) — MIT
 - AzooKeyKanaKanjiConverter / azooKey — MIT
 - Zenzaiモデルの重み(`zenz-v3.1-small`、Miwa Keita氏作) — **CC-BY-SA 4.0**。
-  初回起動時に別途ダウンロードするもので、本リポジトリやインストーラーには同梱していません。
+  インストール時に別途ダウンロードするもので、本リポジトリやインストーラーには同梱していません。
   詳細は[`docs/decisions/0009-model-license.md`](docs/decisions/0009-model-license.md)を参照してください。
+
+インストーラに含まれる第三者のソフトウェアのライセンス文は、
+[`installer/THIRD-PARTY-LICENSES.txt`](installer/THIRD-PARTY-LICENSES.txt) にあります。
 
 ## プライバシー
 
-おはぎーは、初回のモデルダウンロードを除き完全にオフラインで動作します。キー入力・変換履歴・
+おはぎーは、インストール時のモデルダウンロードを除き完全にオフラインで動作します。キー入力・変換履歴・
 テレメトリなど、外部に送信されるデータは一切ありません。
 詳しくは[`docs/decisions/0016-privacy.md`](docs/decisions/0016-privacy.md)を参照してください。

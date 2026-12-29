@@ -116,3 +116,19 @@ https://github.com/C0uki/Ohagey/releases/tag/base-lm-v1
 
 公開した資産に対して `installer/download-model.ps1` を実際に走らせ、
 `ohagey.iss` に固定したハッシュと一致することを確認した。
+
+---
+
+## 追記(2026-12-29)— ソフトウェアのライセンス文を同梱する
+
+最初のリリース(v0.0.1)を出すときに、**同梱しているソフトウェアのライセンス文が
+インストーラに1つも入っていない**と分かった。MIT も Apache 2.0 も、配布物に文面を
+添えることを求めている。v0.0.1 では `THIRD-PARTY-LICENSES.txt` をリリースに並べて置いた。
+
+以後はインストーラに入れる。`tools/collect-licenses.py` が、固定してあるリビジョンから
+文面を集めて `installer/THIRD-PARTY-LICENSES.txt` に書く。**依存を足したり上げたりしたら
+走らせ直すこと** — CI は古くなったことに気づかない。
+
+変換器が含む絵文字辞書(`azooKey/azooKey_emoji_dictionary_storage`)には LICENSE ファイルが
+無く、**`data/README.md` に素材ごとのライセンスが書いてある**: Mozc(BSD 3-Clause)、
+Unicode(Unicode License)、azooKey が足した分(MIT)。3つとも文面に入れた。
