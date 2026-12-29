@@ -29,6 +29,12 @@ impl Candidates {
         &self.words[self.selected]
     }
 
+    /// The words that are showing, and where they start in the whole list.
+    pub fn page(&self) -> (usize, &[String]) {
+        let first = self.selected / PAGE * PAGE;
+        (first, &self.words[first..self.words.len().min(first + PAGE)])
+    }
+
     /// The list stops at both ends rather than going round.
     pub fn step(&mut self, step: Move) {
         let last = self.words.len() - 1;
@@ -48,10 +54,14 @@ impl Candidates {
     /// Selects by position on the page that is showing. False if there is
     /// nothing there.
     pub fn choose(&mut self, position: usize) -> bool {
-        let chosen = self.selected / PAGE * PAGE + position;
-        let exists = position < PAGE && chosen < self.words.len();
+        position < PAGE && self.select(self.page().0 + position)
+    }
+
+    /// The same, by position in the whole list.
+    pub fn select(&mut self, index: usize) -> bool {
+        let exists = index < self.words.len();
         if exists {
-            self.selected = chosen;
+            self.selected = index;
         }
         exists
     }
@@ -104,6 +114,7 @@ mod tests {
         assert!(list.choose(0));
         assert_eq!(list.word(), "10");
         assert!(!list.choose(3), "the last page has three");
+        assert_eq!(list.page(), (10, &["10", "11", "12"].map(String::from)[..]));
         assert_eq!(list.word(), "10");
     }
 }

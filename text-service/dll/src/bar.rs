@@ -18,7 +18,7 @@ use windows::Win32::UI::WindowsAndMessaging::{
     HICON, IMAGE_ICON, LR_DEFAULTCOLOR, LoadImageW, SW_SHOWNORMAL,
 };
 use windows::core::{
-    BOOL, BSTR, ComObject, GUID, HSTRING, IUnknown, Interface, PCWSTR, Ref, Result, implement, w,
+    BOOL, BSTR, ComObject, GUID, HSTRING, IUnknown, Interface, PCWSTR, Ref, Result, implement,
 };
 
 use crate::apartment::{Apartment, Slot};
@@ -26,7 +26,7 @@ use crate::guard::guarded;
 use crate::ids::{BUTTON_WIDTH, FULL_WIDTH, SERVICE, icon};
 use crate::log::log;
 use crate::mode::{Mode, OPEN};
-use crate::{module, registry};
+use crate::{appearance, module};
 
 const SINK_COOKIE: u32 = 1;
 const MENU_SETTINGS: u32 = 1;
@@ -78,7 +78,7 @@ impl State {
         let is_on = self.mode.is_on(&self.switch) && self.status.get() & TF_LBI_STATUS_DISABLED == 0;
         let icons = if is_on { &self.on } else { &self.off };
         // Asked every time, so that a change of theme shows at once.
-        let icon = if is_taskbar_dark() { icons.dark } else { icons.light };
+        let icon = if appearance::is_taskbar_dark() { icons.dark } else { icons.light };
         let size = if self.secure { 24 } else { 16 };
         let name = PCWSTR(usize::from(icon) as *const u16);
         // SAFETY: a resource number of our own module.
@@ -87,12 +87,6 @@ impl State {
         };
         Ok(HICON(icon.0))
     }
-}
-
-/// The *system* theme, which is separate from that of applications.
-fn is_taskbar_dark() -> bool {
-    let key = w!("Software\\Microsoft\\Windows\\CurrentVersion\\Themes\\Personalize");
-    registry::user_dword(key, w!("SystemUsesLightTheme")) == Some(0)
 }
 
 fn open_settings() -> Result<()> {

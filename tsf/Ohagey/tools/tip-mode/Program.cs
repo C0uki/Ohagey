@@ -179,6 +179,32 @@ static class Program
     {
         readonly Form window;
         readonly TextBoxBase box;
+
+        public void MoveTo(int x, int y) { window.Location = new(x, y); Pump(300); }
+
+        /// The first character, on the screen.
+        public System.Drawing.Rectangle FirstCharacter =>
+            new(box.PointToScreen(box.GetPositionFromCharIndex(0)), new(1, box.Font.Height));
+
+        /// The list of candidates, if one is showing. By what it looks like to
+        /// Windows and not by name: how it is made is up to the DLL.
+        public System.Drawing.Rectangle? Candidates
+        {
+            get
+            {
+                System.Drawing.Rectangle? found = null;
+                Native32.EnumThreadWindows(Native32.GetCurrentThreadId(), (handle, _) =>
+                {
+                    bool onTop = (Native32.GetWindowLongW(handle, -20 /* GWL_EXSTYLE */) & 8 /* WS_EX_TOPMOST */) != 0;
+                    if (handle == window.Handle || !onTop || !Native32.IsWindowVisible(handle)) return true;
+                    Native32.GetWindowRect(handle, out RECT r);
+                    if (r.Right - r.Left > 40 && r.Bottom - r.Top > 40)
+                        found = System.Drawing.Rectangle.FromLTRB(r.Left, r.Top, r.Right, r.Bottom);
+                    return found is null;
+                }, 0);
+                return found;
+            }
+        }
         public Session Session { get; }
 
         /// `rich` gives a RichEdit, which speaks TSF itself. A plain text box
@@ -411,6 +437,79 @@ static class Program
         }
     }
 
+    /// What is on the screen, for a person to look at.
+    static void Photograph(string name)
+    {
+        if (Environment.GetEnvironmentVariable("OHAGEY_SCREENSHOTS") is not string folder) return;
+        Directory.CreateDirectory(folder);
+        var screen = Screen.PrimaryScreen!.Bounds;
+        using var picture = new System.Drawing.Bitmap(screen.Width, screen.Height);
+        using (var graphics = System.Drawing.Graphics.FromImage(picture))
+            graphics.CopyFromScreen(screen.Location, System.Drawing.Point.Empty, screen.Size);
+        picture.Save(Path.Combine(folder, name + ".png"));
+    }
+
+    static void Click(int x, int y)
+    {
+        Native32.SetCursorPos(x, y);
+        Pump(100);
+        Native32.mouse_event(2 /* left down */, 0, 0, 0, 0);
+        Native32.mouse_event(4 /* left up */, 0, 0, 0, 0);
+        Pump(300);
+    }
+
+    /// Where the list of candidates is, and that it can be clicked.
+    static void Listing(bool rich)
+    {
+        using var typist = new Typist(rich);
+        string name = rich ? "rich" : "plain";
+        var screen = Screen.PrimaryScreen!.WorkingArea;
+        typist.MoveTo(screen.Left + 100, screen.Top + 40);
+
+        string third = typist.Try("kouen, the digit 3", () => { Keys("kouen"); Convert(); Symbols("3"); });
+        Check(typist.Candidates is null, "no list when there is nothing to choose from");
+
+        string clicked = typist.Try("kouen, a click on the third", () =>
+        {
+            Keys("kouen");
+            Convert();
+            Photograph(name + "-below");
+            var text = typist.FirstCharacter;
+            Check(typist.Candidates is not null, "converting shows the list");
+            if (typist.Candidates is not { } list) return;
+            Check(list.Top >= text.Top && list.Top <= text.Bottom + 12 && Math.Abs(list.Left - text.Left) <= 12,
+                  $"it is right below the text (list {list}, text {text})");
+            Click(list.Left + list.Width / 2, list.Top + list.Height / 4);  // of ten rows
+            Check(typist.Session.HasFocus, "a click leaves the application in front");
+            Check(typist.Candidates is null, "and is the end of the list");
+        });
+        Check(clicked == third && third != "", "a click takes that candidate");
+
+        typist.Try("kouen, the last page", () =>
+        {
+            Keys("kouen");
+            Convert();
+            var before = typist.Candidates;
+            Repeat(System.Windows.Forms.Keys.PageDown, 6);
+            Photograph(name + "-last-page");
+            Check(typist.Candidates == before, $"another page changes neither its size nor its place ({typist.Candidates})");
+            Press(System.Windows.Forms.Keys.Escape);
+            Pump(200);
+            Check(typist.Candidates is null, "escape closes it");
+        });
+
+        typist.MoveTo(screen.Left + 100, screen.Bottom - 90);
+        typist.Try("kouen, at the bottom of the screen", () =>
+        {
+            Keys("kouen");
+            Convert();
+            Photograph(name + "-above");
+            var text = typist.FirstCharacter;
+            Check(typist.Candidates is { } list && list.Bottom <= text.Top + 4 && list.Top >= screen.Top,
+                  $"it is above the text (list {typist.Candidates}, text {text})");
+        });
+    }
+
     [STAThread]
     static int Main(string[] arguments)
     {
@@ -423,6 +522,8 @@ static class Program
             case "type": return Run(Typing);
             case "edit": return Run(Editing);
             case "choose": return Run(Choosing);
+            case "list": return Run(() => Listing(rich: false));
+            case "list-rich": return Run(() => Listing(rich: true));
         }
 
         // A process each, like an application. A second thread in the same
@@ -430,7 +531,7 @@ static class Program
         // (2026-12-28, not explained), and that is not what this is about.
         List<string> cases = ["unset", "stale"];
         if (arguments.Contains("--known-defects")) Environment.SetEnvironmentVariable(KnownDefects, "1");
-        if (arguments.Contains("--type")) cases.AddRange(["type", "edit", "choose"]);
+        if (arguments.Contains("--type")) cases.AddRange(["type", "edit", "choose", "list", "list-rich"]);
         int failed = cases.Count(name =>
         {
             Console.WriteLine($"── {name}");
@@ -496,8 +597,19 @@ struct INPUT
     [FieldOffset(12)] public uint Flags;
 }
 
+[StructLayout(LayoutKind.Sequential)]
+struct RECT { public int Left, Top, Right, Bottom; }
+
 static class Native32
 {
+    public delegate bool WindowCallback(nint window, nint parameter);
+    [DllImport("user32.dll")] public static extern bool EnumThreadWindows(uint thread, WindowCallback callback, nint parameter);
+    [DllImport("kernel32.dll")] public static extern uint GetCurrentThreadId();
+    [DllImport("user32.dll")] public static extern int GetWindowLongW(nint window, int index);
+    [DllImport("user32.dll")] public static extern bool IsWindowVisible(nint window);
+    [DllImport("user32.dll")] public static extern bool GetWindowRect(nint window, out RECT rectangle);
+    [DllImport("user32.dll")] public static extern bool SetCursorPos(int x, int y);
+    [DllImport("user32.dll")] public static extern void mouse_event(uint flags, uint x, uint y, uint data, nuint extra);
     [DllImport("user32.dll", SetLastError = true)] public static extern uint SendInput(uint count, INPUT[] inputs, int size);
     [DllImport("user32.dll")] public static extern uint MapVirtualKeyW(uint code, uint type);
     [DllImport("user32.dll", CharSet = CharSet.Unicode)] public static extern int ToUnicode(uint key, uint scan, byte[] state, [Out] char[] text, int size, uint flags);

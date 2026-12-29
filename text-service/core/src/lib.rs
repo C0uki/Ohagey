@@ -6,7 +6,9 @@
 pub mod buffer;
 pub mod candidates;
 pub mod keys;
+pub mod placement;
 pub mod protocol;
 pub mod romaji;
 pub mod symbols;
+pub mod theme;
 pub mod wire;

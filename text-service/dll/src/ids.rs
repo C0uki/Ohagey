@@ -20,6 +20,8 @@ pub const BUTTON_WIDTH: GUID = GUID::from_u128(0x6a11d9de_46db_455b_a257_2eb6157
 /// How text looks while it is being typed.
 pub const ATTRIBUTE_INPUT: GUID = GUID::from_u128(0x4c802e2c_8140_4436_a5e5_f7c544ebc9cd);
 
+pub const CANDIDATE_LIST: GUID = GUID::from_u128(0x84b0749f_8de7_4732_907a_3bcb150a01a8);
+
 /// Icons in resources/ohagey.rc.
 pub mod icon {
     pub const OHAGEY: u16 = 12;

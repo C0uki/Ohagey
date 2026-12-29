@@ -1,9 +1,9 @@
 //! The text service: what TSF creates, activates and calls.
 
 use std::cell::Cell;
-use std::rc::Rc;
+use std::rc::{Rc, Weak};
 
-use ohagey_core::keys::{self, Action, Key};
+use ohagey_core::keys::{self, Action, Key, Phase};
 use windows::Win32::Foundation::{E_NOINTERFACE, LPARAM, WPARAM};
 use windows::Win32::UI::Input::KeyboardAndMouse::{
     GetKeyboardState, MAPVK_VK_TO_VSC, MapVirtualKeyW, ToUnicode, VK_CAPITAL, VK_CONTROL, VK_KANJI, VK_MENU,
@@ -15,9 +15,10 @@ use windows::core::{BOOL, BSTR, GUID, IUnknown, IUnknownImpl, Interface, Ref, Re
 use crate::apartment::{Apartment, Slot};
 use crate::attributes;
 use crate::bar::LanguageBar;
-use crate::document::{Edit, edit};
+use crate::document::{Edit, edit, read};
 use crate::guard::guarded;
 use crate::ids::{ATTRIBUTE_INPUT, FULL_WIDTH, KEY_MODE, KEY_WIDTH, NAME, SERVICE};
+use crate::list::Ask;
 use crate::log::{self, log};
 use crate::mode::{Mode, OPEN, WATCHED};
 use crate::register::categories;
@@ -63,13 +64,15 @@ struct Session {
     /// What to take back at the end.
     told: Cell<Vec<Undo>>,
     /// Listens to the document that has the focus.
-    listening: Cell<Option<Undo>>,
+    listening: Cell<Vec<Undo>>,
 }
 
 #[implement(
     ITfTextInputProcessorEx,
     ITfThreadMgrEventSink,
+    ITfThreadFocusSink,
     ITfTextEditSink,
+    ITfTextLayoutSink,
     ITfKeyEventSink,
     ITfCompositionSink,
     ITfCompartmentEventSink,
@@ -118,12 +121,21 @@ impl Session {
         let attribute = unsafe { categories()?.RegisterGUID(&ATTRIBUTE_INPUT)? };
         let mode = Rc::new(Mode::new(threads, client)?);
         mode.start();
-        let session = Rc::new(Self {
+        let bar = LanguageBar::new(threads, &mode, secure)?;
+        let session = Rc::new_cyclic(|session: &Weak<Self>| Self {
             threads: threads.clone(),
             client,
-            bar: LanguageBar::new(threads, &mode, secure)?,
+            bar,
             mode,
-            typist: Typist::new(attribute, !secure),
+            typist: {
+                let session = session.clone();
+                let ask = move |ask| {
+                    if let Some(session) = session.upgrade() {
+                        session.answer(ask);
+                    }
+                };
+                Typist::new(threads, attribute, !secure, Rc::new(ask))
+            },
             told: Cell::default(),
             listening: Cell::default(),
         });
@@ -145,6 +157,7 @@ impl Session {
     fn tell(self: &Rc<Self>, service: &TextService_Impl, told: &mut Vec<Undo>) -> Result<()> {
         let client = self.client;
         told.push(advise::<ITfThreadMgrEventSink>(&self.threads, &service.to_interface())?);
+        told.push(advise::<ITfThreadFocusSink>(&self.threads, &service.to_interface())?);
         told.push(advise::<ITfActiveLanguageProfileNotifySink>(&self.threads, &service.to_interface())?);
         for id in WATCHED {
             let compartment = unsafe { self.mode.compartments().GetCompartment(&id)? };
@@ -216,8 +229,20 @@ impl Session {
             self.leave(&before);
         }
         drop(self.listening.take());
-        let listening = context.map(|context| advise::<ITfTextEditSink>(&context, &service.to_interface()));
-        self.listening.set(listening.and_then(Result::ok));
+        let Some(context) = context else { return };
+        let listening = [
+            advise::<ITfTextEditSink>(&context, &service.to_interface()),
+            advise::<ITfTextLayoutSink>(&context, &service.to_interface()),
+        ];
+        self.listening.set(listening.into_iter().flatten().collect());
+    }
+
+    /// See `Typist::answer`.
+    fn answer(self: &Rc<Self>, ask: Ask) {
+        if let Some(context) = self.typist.context() {
+            let session = self.clone();
+            edit(&context, self.client, move |edit| session.typist.answer(edit, ask));
+        }
     }
 
     fn leave(self: &Rc<Self>, context: &ITfContext) {
@@ -360,6 +385,46 @@ impl ITfTextEditSink_Impl for TextService_Impl {
                 && session.typist.is_left(&Edit { context, cookie })
             {
                 session.leave(context);
+            }
+            Ok(())
+        })
+    }
+}
+
+impl ITfTextLayoutSink_Impl for TextService_Impl {
+    fn OnLayoutChange(
+        &self,
+        context: Ref<ITfContext>,
+        what: TfLayoutCode,
+        _: Ref<ITfContextView>,
+    ) -> Result<()> {
+        guarded(|| {
+            // For every change in the document, so out again quickly.
+            if let Some(session) = self.session()?
+                && what == TF_LC_CHANGE
+                && session.typist.phase() == Phase::Choosing
+            {
+                let client = session.client;
+                read(context.ok()?, client, move |edit| session.typist.moved(edit));
+            }
+            Ok(())
+        })
+    }
+}
+
+impl ITfThreadFocusSink_Impl for TextService_Impl {
+    fn OnSetThreadFocus(&self) -> Result<()> {
+        guarded(|| {
+            if let Some(session) = self.session()? {
+                session.typist.follow_application(true);
+            }
+            Ok(())
+        })
+    }
+    fn OnKillThreadFocus(&self) -> Result<()> {
+        guarded(|| {
+            if let Some(session) = self.session()? {
+                session.typist.follow_application(false);
             }
             Ok(())
         })
