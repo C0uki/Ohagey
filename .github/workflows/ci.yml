@@ -607,15 +607,19 @@ jobs:
           }
 
       # 実機と同じ入れ方: C++ 版が入っている所へ Rust 版を上書きし、また C++ 版に戻す。
-      # DLL は使われていると差し替えが次の起動まで延びる。その予約も「入った」と数える。
+      # DLL は使われていると、差し替えも登録も次の起動まで延びる。その予約も「入った」と
+      # 数える。上で登録を解除したので、先に元に戻しておく(実機では登録されたまま)。
       - name: Install the Rust version over it, and go back
         if: ${{ !cancelled() }}
         run: |
           $installed = "$env:ProgramFiles\Ohagey\OhageyTSF.dll"
           $clsid = "HKLM:\SOFTWARE\Classes\CLSID\{D2291A80-84D8-4641-9AB2-BDD1472C846B}\InProcServer32"
+          $register = Start-Process regsvr32 -ArgumentList "/s", "`"$installed`"" -Wait -PassThru
+          if ($register.ExitCode -ne 0) { throw "regsvr32 failed: $($register.ExitCode)" }
           function Install($setup, $dll) {
             $run = Start-Process $setup -Wait -PassThru -ArgumentList "/VERYSILENT", "/SUPPRESSMSGBOXES", "/NORESTART", "/LOG=$PWD\again.log"
             if ($run.ExitCode -ne 0) { Get-Content again.log -Tail 40; throw "$setup exited with $($run.ExitCode)" }
+            Select-String -Path again.log -Pattern "OhageyTSF|regist|restart" | Select-Object -Last 20 | ForEach-Object Line
             $registered = (Get-ItemProperty $clsid).'(default)'
             if ($registered -ne $installed) { throw "registered $registered instead" }
             $wanted = (Get-FileHash $dll).Hash
