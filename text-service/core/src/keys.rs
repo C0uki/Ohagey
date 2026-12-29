@@ -41,10 +41,11 @@ pub enum Action {
     CommitAndPass,
     /// Taken so that the caret does not leave the text being typed.
     Swallow,
+    /// Part of a reading. If candidates are showing, it settles the chosen one
+    /// and starts the next.
     Input(char),
-    /// Settles the candidate first.
-    CommitAndInput(char),
-    /// Goes into the document as it is: a full-width symbol, digit or letter.
+    /// Settles what is being typed, and goes into the document as it is: a
+    /// full-width symbol, digit or letter.
     Insert(char),
     Backspace,
     Convert,
@@ -82,12 +83,24 @@ const NUMPAD_0: u16 = 0x60;
 const NUMPAD_9: u16 = 0x69;
 const MINUS: u16 = 0xBD;
 
+/// The key that types this character, for one that came without a key: from the
+/// touch keyboard, or from a computer that this one is operated from.
+pub fn key_for(character: char) -> Option<u16> {
+    match character {
+        'a'..='z' | 'A'..='Z' | '0'..='9' | ' ' => {
+            u16::try_from(u32::from(character.to_ascii_uppercase())).ok()
+        }
+        '-' => Some(MINUS),
+        _ => None,
+    }
+}
+
 /// `full_width` is the mode that Shift+Space turns on.
 pub fn decide(key: Key, phase: Phase, full_width: bool) -> Action {
     let action = match phase {
         Phase::Choosing => choosing(key),
-        Phase::Composing => reading(key, Action::Input).or_else(|| composing(key)),
-        Phase::Idle => reading(key, Action::Input),
+        Phase::Composing => reading(key).or_else(|| composing(key)),
+        Phase::Idle => reading(key),
     };
     if let Some(action) = action {
         return action;
@@ -95,9 +108,6 @@ pub fn decide(key: Key, phase: Phase, full_width: bool) -> Action {
     let Some(character) = key.character else {
         return Action::Pass;
     };
-    if phase == Phase::Choosing {
-        return Action::CommitAndPass;
-    }
     let widened =
         symbols::japanese(character).or_else(|| symbols::full_width(character).filter(|_| full_width));
     match (widened, phase) {
@@ -109,9 +119,9 @@ pub fn decide(key: Key, phase: Phase, full_width: bool) -> Action {
 
 /// The keys a reading is made of. With Shift they are capitals, which are
 /// English, and with Control they are commands. Neither is a reading.
-fn reading(key: Key, input: fn(char) -> Action) -> Option<Action> {
+fn reading(key: Key) -> Option<Action> {
     let is_reading = matches!(key.code, LETTER_A..=LETTER_Z | MINUS) && !key.modified;
-    key.character.filter(|_| is_reading).map(input)
+    key.character.filter(|_| is_reading).map(Action::Input)
 }
 
 fn composing(key: Key) -> Option<Action> {
@@ -137,9 +147,9 @@ fn choosing(key: Key) -> Option<Action> {
         ENTER => Action::Commit,
         ESCAPE | BACKSPACE => Action::Cancel,
         // 1 is the first and 0 the tenth.
-        DIGIT_0..=DIGIT_9 => nth(key.code - DIGIT_0),
+        DIGIT_0..=DIGIT_9 if !key.modified => nth(key.code - DIGIT_0),
         NUMPAD_0..=NUMPAD_9 => nth(key.code - NUMPAD_0),
-        _ => return reading(key, Action::CommitAndInput),
+        _ => return reading(key),
     })
 }
 
@@ -168,11 +178,10 @@ mod tests {
 
     #[test]
     fn letters_and_the_long_vowel_mark_are_the_reading() {
-        for phase in [Idle, Composing] {
+        for phase in [Idle, Composing, Choosing] {
             assert_eq!(action(A, phase), Action::Input('a'));
             assert_eq!(action(key(MINUS, '-'), phase), Action::Input('-'));
         }
-        assert_eq!(action(A, Choosing), Action::CommitAndInput('a'));
     }
 
     #[test]
@@ -186,7 +195,7 @@ mod tests {
 
     #[test]
     fn symbols_widen_and_digits_do_not() {
-        for phase in [Idle, Composing] {
+        for phase in [Idle, Composing, Choosing] {
             assert_eq!(action(shifted(0x31, '!'), phase), Action::Insert('！'));
             assert_eq!(action(key(0xBE, '.'), phase), Action::Insert('。'));
         }
@@ -243,6 +252,17 @@ mod tests {
         for phase in [Idle, Composing, Choosing] {
             assert_eq!(action(Key { code: 0x10, character: None, modified: true }, phase), Action::Pass);
         }
+    }
+
+    #[test]
+    fn a_character_without_a_key() {
+        for (character, code) in
+            [('a', LETTER_A), ('Z', LETTER_Z), ('0', DIGIT_0), (' ', SPACE), ('-', MINUS)]
+        {
+            assert_eq!(key_for(character), Some(code), "{character}");
+        }
+        assert_eq!(key_for('漢'), None);
+        assert_eq!(key_for('!'), None);
     }
 
     #[test]

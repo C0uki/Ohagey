@@ -4,15 +4,21 @@
 //! thread only. The `windows` crate cannot know this, and asks every COM object
 //! to be `Send + Sync`. Rather than promise that and hope, this checks.
 
+use std::cell::Cell;
 use std::mem::ManuallyDrop;
 use std::thread::{self, ThreadId};
 
 use windows::Win32::Foundation::RPC_E_WRONG_THREAD;
 use windows::core::Result;
 
+use crate::guard::guard;
+use crate::module::Alive;
+
+/// What a COM object of ours holds. Keeps the DLL loaded as well.
 pub struct Apartment<T> {
     thread: ThreadId,
     value: ManuallyDrop<T>,
+    _alive: Alive,
 }
 
 // SAFETY: the value is reached, and dropped, only on the thread that made it.
@@ -22,7 +28,7 @@ unsafe impl<T> Sync for Apartment<T> {}
 
 impl<T> Apartment<T> {
     pub fn new(value: T) -> Self {
-        Self { thread: thread::current().id(), value: ManuallyDrop::new(value) }
+        Self { thread: thread::current().id(), value: ManuallyDrop::new(value), _alive: Alive::new() }
     }
 
     /// The value, or `RPC_E_WRONG_THREAD` anywhere but where it was made.
@@ -35,15 +41,42 @@ impl<T> Drop for Apartment<T> {
     fn drop(&mut self) {
         // Released last by another thread: leaking is the only safe choice.
         if thread::current().id() == self.thread {
+            // `Release` is the one way in from Windows that is not ours to
+            // write, so this is where it is guarded.
             // SAFETY: dropped here and nowhere else.
-            unsafe { ManuallyDrop::drop(&mut self.value) };
+            guard((), || unsafe { ManuallyDrop::drop(&mut self.value) });
         }
+    }
+}
+
+/// A value to copy out of. Nothing stays borrowed, so neither a call back from
+/// Windows nor a fault can find it locked.
+pub struct Slot<T>(Cell<Option<T>>);
+
+impl<T> Default for Slot<T> {
+    fn default() -> Self {
+        Self(Cell::new(None))
+    }
+}
+
+impl<T: Clone> Slot<T> {
+    pub fn get(&self) -> Option<T> {
+        let value = self.0.take();
+        self.0.set(value.clone());
+        value
+    }
+
+    pub fn set(&self, value: Option<T>) {
+        self.0.set(value);
+    }
+
+    pub fn take(&self) -> Option<T> {
+        self.0.take()
     }
 }
 
 #[cfg(test)]
 mod tests {
-    use std::cell::Cell;
     use std::rc::Rc;
 
     use super::*;

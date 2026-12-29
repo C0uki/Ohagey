@@ -19,6 +19,8 @@ use windows::Win32::Foundation::E_UNEXPECTED;
 use windows::Win32::System::Diagnostics::Debug::OutputDebugStringW;
 use windows::core::{HSTRING, Result};
 
+use crate::log::log;
+
 unsafe extern "C-unwind" {
     fn ohagey_guard(body: unsafe extern "C-unwind" fn(*mut c_void), context: *mut c_void) -> c_ulong;
 }
@@ -83,8 +85,10 @@ fn quiet_panics() {
     });
 }
 
-/// To a debugger on this machine, if there is one (decision 0016).
+/// To a debugger on this machine if there is one (decision 0016), and to the
+/// log if it is on.
 fn report(what: &str) {
+    log!("{what}; the application was shielded");
     let line = HSTRING::from(format!("Ohagey: {what}; the application was shielded\n"));
     // SAFETY: `line` is a valid string for the length of the call.
     unsafe { OutputDebugStringW(&line) };
