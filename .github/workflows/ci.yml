@@ -666,13 +666,37 @@ jobs:
           Start-Sleep 5
           if ($app.HasExited) { throw "the settings app did not stay open" }
           $refused = (Start-Process $setup -Wait -PassThru -ArgumentList ($silent + "/LOG=$PWD\refused.log")).ExitCode
-          Stop-Process -Id $app.Id -Force
-          $app.WaitForExit()
           $wrote = Select-String -Path refused.log -Pattern "Installing the file" -Quiet
           Write-Host "open: exited with $refused, wrote files: $([bool]$wrote)"
           if ($refused -ne 7 -or $wrote) { Get-Content refused.log -Tail 30; throw "setup did not stop in time" }
-          $accepted = (Start-Process $setup -Wait -PassThru -ArgumentList $silent).ExitCode
-          if ($accepted -ne 0) { throw "closed: exited with $accepted" }
+
+          # 人が見ている場合。頼む画面が出て、閉じて「再試行」を押せば先へ進む。
+          Add-Type -AssemblyName UIAutomationClient, UIAutomationTypes, System.Windows.Forms, System.Drawing.Common
+          function Save-Screen($name) {
+            $area = [Windows.Forms.Screen]::PrimaryScreen.Bounds
+            $picture = [Drawing.Bitmap]::new($area.Width, $area.Height)
+            [Drawing.Graphics]::FromImage($picture).CopyFromScreen($area.Location, [Drawing.Point]::Empty, $area.Size)
+            $picture.Save("$PWD\screenshots\installer-$name.png")
+          }
+          $button = [Windows.Automation.AndCondition]::new(
+            [Windows.Automation.PropertyCondition]::new([Windows.Automation.AutomationElement]::ControlTypeProperty, [Windows.Automation.ControlType]::Button),
+            [Windows.Automation.OrCondition]::new(@("Retry", "再試行(R)", "再試行(&R)" | ForEach-Object {
+              [Windows.Automation.PropertyCondition]::new([Windows.Automation.AutomationElement]::NameProperty, $_) })))
+          $asking = Start-Process $setup -PassThru -ArgumentList "/SILENT", "/NORESTART"
+          $retry = $null
+          for ($i = 0; $i -lt 30 -and -not $retry; $i++) {
+            Start-Sleep 1
+            $retry = [Windows.Automation.AutomationElement]::RootElement.FindFirst([Windows.Automation.TreeScope]::Descendants, $button)
+          }
+          Save-Screen asks
+          if (-not $retry) { throw "setup did not ask to close the settings app" }
+          Stop-Process -Id $app.Id -Force
+          $app.WaitForExit()
+          $retry.GetCurrentPattern([Windows.Automation.InvokePattern]::Pattern).Invoke()
+          Start-Sleep 3
+          Save-Screen progress
+          if (-not $asking.WaitForExit(240000)) { Save-Screen stuck; throw "setup did not finish" }
+          if ($asking.ExitCode -ne 0) { throw "closed: exited with $($asking.ExitCode)" }
 
       # 見た目の良し悪しは CI には判定できない。人が見るための画像。
       - uses: actions/upload-artifact@v4
