@@ -323,9 +323,12 @@ var
 begin
   Result := '';
   while SettingsAppIsOpen() do
-    // Run silently there is nobody to ask, and it stops here.
-    if SuppressibleMsgBox('「おはぎー 設定」が開いています。' + #13#10 +
-         '閉じてから「再試行」を押してください。', mbError, MB_RETRYCANCEL, IDCANCEL) = IDCANCEL then
+    // Run silently there is nobody to ask, and it stops here. The buttons are
+    // named here because an ordinary message box names them in the language of
+    // Windows, and the text tells the user which one to press.
+    if SuppressibleTaskDialogMsgBox('「おはぎー 設定」が開いています。',
+         '閉じてから「再試行」を押してください。', mbError,
+         MB_RETRYCANCEL, ['再試行', 'キャンセル'], 0, IDCANCEL) <> IDRETRY then
     begin
       Result := '「おはぎー 設定」が開いているため、インストールを中止しました。' +
                 '何も変更していません。';
