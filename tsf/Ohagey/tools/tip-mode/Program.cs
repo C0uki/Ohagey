@@ -53,7 +53,9 @@ static class Program
             // be Ohagey, starts and reads it.
             if (staleConversion is int value) Set(Conversion, value, 0);
             threads.Activate(out client);
-            if (staleConversion is int again) Set(Conversion, again, client);
+            // Once more as a client, unless Ohagey is the default and already
+            // running: to a running IME that write is somebody choosing A.
+            if (staleConversion is int again && !IsOhageyActive()) Set(Conversion, again, client);
 
             // A text box brings a document of its own.
             if (ownDocument)
@@ -68,9 +70,14 @@ static class Program
             int hr = profiles.ActivateProfile(1, 0x0411, ref clsid, ref profile, IntPtr.Zero, 0x10000000 /* for this process */);
             Pump(400);
 
+            if (!IsOhageyActive() || hr != 0) throw new Exception($"could not activate Ohagey (0x{hr:X8})");
+        }
+
+        static bool IsOhageyActive()
+        {
             Guid keyboards = new("34745c63-b2f0-4784-8b67-5e12c8701a31");
-            profiles.GetActiveProfile(ref keyboards, out Profile active);
-            if (hr != 0 || active.Clsid != clsid) throw new Exception($"could not activate Ohagey (0x{hr:X8})");
+            Create<ITfInputProcessorProfileMgr>("33c53a50-f456-4884-b049-85fd643ecfed").GetActiveProfile(ref keyboards, out Profile active);
+            return active.Clsid == clsid;
         }
 
         static T Create<T>(string id) => (T)Activator.CreateInstance(Type.GetTypeFromCLSID(new Guid(id))!)!;
