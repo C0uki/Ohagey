@@ -56,9 +56,11 @@ azooKey自体はiOS・macOSではすでに快適に動いています。Windows�
 | パス | 内容 |
 |---|---|
 | `tsf/` | C++のTSFテキストサービス(Microsoft SampleIMEをvendoring、大幅に改造) |
+| `text-service/` | Rustで作り直しているTSFテキストサービス(試用中。まだ配布していない) |
 | `engine/` | Swift Package。AzooKeyKanaKanjiConverter + Zenzaiをラップする共有変換サーバープロセス |
 | `settings-app/` | WinUI 3の設定アプリ |
 | `installer/` | Inno Setupスクリプトとビルド関連資材 |
+| `tools/` | 辞書・モデル・ライセンス文などを用意するスクリプト |
 | `docs/decisions/` | アーキテクチャ決定ログ(主要な決定ごとに1ファイル) |
 | `.github/workflows/` | CI: MSBuild(TSF)+ Swiftビルド(エンジン)+ Inno Setupパッケージング |
 

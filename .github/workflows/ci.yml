@@ -478,7 +478,10 @@ jobs:
           path: tsf-rust
 
       - name: Compile the installer
+        env:
+          COMMIT: ${{ github.event.pull_request.head.sha || github.sha }}
         run: |
+          $build = $env:COMMIT.Substring(0, 7)
           # 展開した成果物が本当にそこにあるかを先に言う。iscc の
           # "Source file not found" だけでは、パスが間違っているのか
           # artifact が来ていないのかが分からない。
@@ -489,10 +492,10 @@ jobs:
             if (-not (Test-Path $path)) { throw "artifact missing: $path" }
             Write-Host "have $path"
           }
-          & $env:ISCC "/DSwiftRuntimeDir=$PWD\swift-runtime" installer\ohagey.iss
+          & $env:ISCC "/DSwiftRuntimeDir=$PWD\swift-runtime" "/DBuild=$build" installer\ohagey.iss
           if ($LASTEXITCODE -ne 0) { throw "iscc failed" }
           # Rust 版を実機で試すためのもの。違うのは OhageyTSF.dll だけ。
-          & $env:ISCC "/DSwiftRuntimeDir=$PWD\swift-runtime" "/DTextServiceDll=$PWD\tsf-rust\OhageyTSF.dll" `
+          & $env:ISCC "/DSwiftRuntimeDir=$PWD\swift-runtime" "/DBuild=$build" "/DTextServiceDll=$PWD\tsf-rust\OhageyTSF.dll" `
             /Fohagey-setup-rust installer\ohagey.iss
           if ($LASTEXITCODE -ne 0) { throw "iscc failed for the Rust version" }
 
@@ -511,6 +514,8 @@ jobs:
       # ここから先が、パスの突き合わせでは見つからないもの — **そもそも [Files] に
       # 書かれていないファイル**を見つける(決定 0033、2026-12-28 の追記)。
       - name: Install it
+        env:
+          COMMIT: ${{ github.event.pull_request.head.sha || github.sha }}
         run: |
           $setup = Start-Process installer\Output\ohagey-setup.exe -Wait -PassThru -ArgumentList `
             "/VERYSILENT", "/SUPPRESSMSGBOXES", "/NORESTART", "/LOG=$PWD\install.log"
@@ -521,6 +526,11 @@ jobs:
           Get-Content "$env:ProgramFiles\Ohagey\models\download.log"
           $clsid = "HKLM:\SOFTWARE\Classes\CLSID\{D2291A80-84D8-4641-9AB2-BDD1472C846B}\InProcServer32"
           Write-Host "registered: $((Get-ItemProperty $clsid).'(default)')"
+          # 「インストールされているアプリ」に出る版。どのビルドかをここで見分ける。
+          $app = "HKLM:\SOFTWARE\Microsoft\Windows\CurrentVersion\Uninstall\{FA549B8C-7981-4ABE-A7CC-1F7DC99E15E7}_is1"
+          $version = (Get-ItemProperty $app).DisplayVersion
+          Write-Host "version: $version"
+          if ($version -notlike "*($($env:COMMIT.Substring(0, 7)))") { throw "the version does not name the build" }
 
       # **ビルド元を消してから**変換させる。artifact はエンジンがビルドされたのと
       # 同じパスに展開されるので、残しておくと辞書が無くてもそこから見つかる。
@@ -574,7 +584,7 @@ jobs:
       - name: Type with the Rust text service
         if: ${{ !cancelled() }}
         run: |
-          Remove-Item "$env:LOCALAPPDATA\Ohagey\tsf.log" -ErrorAction SilentlyContinue
+          Move-Item "$env:LOCALAPPDATA\Ohagey\tsf.log" "$env:LOCALAPPDATA\Ohagey\tsf-cpp.log" -Force -ErrorAction SilentlyContinue
           $env:OHAGEY_SCREENSHOTS = "candidate-screenshots\rust"
           Set-ItemProperty HKCU:\Software\Ohagey LearningEnabled 0 -Type DWord
           dotnet run --project tsf\Ohagey\tools\tip-mode -c Release -- --type
@@ -617,10 +627,10 @@ jobs:
           $clsid = "HKLM:\SOFTWARE\Classes\CLSID\{D2291A80-84D8-4641-9AB2-BDD1472C846B}\InProcServer32"
           $register = Start-Process regsvr32 -ArgumentList "/s", "`"$installed`"" -Wait -PassThru
           if ($register.ExitCode -ne 0) { throw "regsvr32 failed: $($register.ExitCode)" }
-          function Install($setup, $dll) {
-            $run = Start-Process $setup -Wait -PassThru -ArgumentList "/VERYSILENT", "/SUPPRESSMSGBOXES", "/NORESTART", "/LOG=$PWD\again.log"
-            if ($run.ExitCode -ne 0) { Get-Content again.log -Tail 40; throw "$setup exited with $($run.ExitCode)" }
-            Select-String -Path again.log -Pattern "OhageyTSF|regist|restart" | Select-Object -Last 20 | ForEach-Object Line
+          function Install($setup, $dll, $log) {
+            $run = Start-Process $setup -Wait -PassThru -ArgumentList "/VERYSILENT", "/SUPPRESSMSGBOXES", "/NORESTART", "/LOG=$PWD\$log"
+            if ($run.ExitCode -ne 0) { Get-Content $log -Tail 40; throw "$setup exited with $($run.ExitCode)" }
+            Select-String -Path $log -Pattern "OhageyTSF|regist|restart" | Select-Object -Last 20 | ForEach-Object Line
             $registered = (Get-ItemProperty $clsid).'(default)'
             if ($registered -ne $installed) { throw "registered $registered instead" }
             # 予約が複数あれば、起動時に最後のものが残る。いま置いてある物より予約を先に見る。
@@ -634,8 +644,8 @@ jobs:
             $moves | Where-Object { $_ -like "*Ohagey*" } | Write-Host
             throw "$setup left another OhageyTSF.dll"
           }
-          Install installer\Output\ohagey-setup-rust.exe tsf-rust\OhageyTSF.dll
-          Install installer\Output\ohagey-setup.exe tsf\SampleIME\x64\Release\OhageyTSF.dll
+          Install installer\Output\ohagey-setup-rust.exe tsf-rust\OhageyTSF.dll to-rust.log
+          Install installer\Output\ohagey-setup.exe tsf\SampleIME\x64\Release\OhageyTSF.dll back-to-cpp.log
 
       # 数字を残すだけで、遅くても落とさない。ランナーの速さは一定ではないので、
       # 比べるなら同じジョブの中で測ること。
@@ -682,7 +692,7 @@ jobs:
             [Drawing.Graphics]::FromImage($picture).CopyFromScreen($area.Location, [Drawing.Point]::Empty, $area.Size)
             $picture.Save("$PWD\screenshots\installer-$name.png")
           }
-          $asking = Start-Process $setup -PassThru -ArgumentList "/SILENT", "/NORESTART"
+          $asking = Start-Process $setup -PassThru -ArgumentList "/SILENT", "/NORESTART", "/LOG=$PWD\asked.log"
           $question = [IntPtr]::Zero
           for ($i = 0; $i -lt 30 -and $question -eq [IntPtr]::Zero; $i++) {
             Start-Sleep 1
@@ -706,3 +716,18 @@ jobs:
         with:
           name: settings-app-screenshots
           path: screenshots/*.png
+
+      # 落ちた手順が出すのは末尾だけなので、全部を残す。どのログにも打った内容は無い。
+      - name: Collect the logs
+        if: always()
+        run: |
+          New-Item -ItemType Directory -Force logs | Out-Null
+          Copy-Item *.log, "$env:LOCALAPPDATA\Ohagey\*.log", "$env:ProgramFiles\Ohagey\models\download.log" logs -ErrorAction SilentlyContinue
+          Get-ChildItem logs | ForEach-Object { Write-Host "$($_.Length) $($_.Name)" }
+          exit 0
+
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: installer-logs
+          path: logs

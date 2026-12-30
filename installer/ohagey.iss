@@ -12,9 +12,15 @@
 ;   /DSwiftRuntimeDir=<dir>
 ;                      where the Swift runtime DLLs are. Defaults to where the
 ;                      Swift installer puts them; CI passes its own.
+;   /DBuild=<commit>   shown after the version, in "Installed apps" and on the
+;                      wizard. CI passes the commit: the version alone is the
+;                      same for every build between two releases.
 
 #define MyAppName "おはぎー"
 #define MyAppVersion "0.0.1"
+#ifndef Build
+  #define Build ""
+#endif
 #define MyAppPublisher "Ohagey Contributors"
 #define MyAppURL "https://github.com/C0uki/Ohagey"
 
@@ -36,7 +42,7 @@
 ; The doubled brace is Inno's escape for a literal `{`.
 AppId={{FA549B8C-7981-4ABE-A7CC-1F7DC99E15E7}
 AppName={#MyAppName}
-AppVersion={#MyAppVersion}
+AppVersion={#MyAppVersion + (Build == "" ? "" : " (" + Build + ")")}
 AppPublisher={#MyAppPublisher}
 AppPublisherURL={#MyAppURL}
 DefaultDirName={autopf}\Ohagey
@@ -216,14 +222,16 @@ Name: "{app}\models"
 ; Hugging Face repository that can change at any time; the base language model
 ; is ours, and pinning it means a release asset replaced by accident shows up
 ; as a skipped download rather than as a user running a model nobody here has
-; tested. The hashes are what this build was tested against.
+; tested. The hashes are what this build was tested against. The weights are
+; also asked for by commit: `main` moving on would fail the hash, and leave
+; every new installation without a model.
 ;
 ; `powershell.exe` rather than naming the .ps1 directly: Inno hands Filename to
 ; whatever is registered for the extension, which on a default Windows is
 ; Notepad.
 
 ; ── Zenzai weights (decisions 0008 / 0009 — CC-BY-SA 4.0) ──────────────────
-Filename: "powershell.exe"; Parameters: "-NoProfile -ExecutionPolicy Bypass -File ""{app}\download-model.ps1"" -Url https://huggingface.co/Miwa-Keita/zenz-v3.1-small-gguf/resolve/main/ggml-model-Q5_K_M.gguf -Dest ""{app}\models\ggml-model-Q5_K_M.gguf"" -Sha256 4DE930C06BEF8C263AA1AA40684AF206DB4CE1B96375B3B8ED0EA508E0B14F6C"; Flags: runhidden; StatusMsg: "変換モデルをダウンロードしています(約70MB)..."
+Filename: "powershell.exe"; Parameters: "-NoProfile -ExecutionPolicy Bypass -File ""{app}\download-model.ps1"" -Url https://huggingface.co/Miwa-Keita/zenz-v3.1-small-gguf/resolve/ddf6e44b2e05ab7ea9a3e31559c5e7948761365c/ggml-model-Q5_K_M.gguf -Dest ""{app}\models\ggml-model-Q5_K_M.gguf"" -Sha256 4DE930C06BEF8C263AA1AA40684AF206DB4CE1B96375B3B8ED0EA508E0B14F6C"; Flags: runhidden; StatusMsg: "変換モデルをダウンロードしています(約70MB)..."
 
 ; -- Base language model (decisions 0009 / 0034) ---------------------------
 ;
