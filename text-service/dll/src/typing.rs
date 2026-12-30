@@ -112,9 +112,14 @@ impl Typist {
                 self.show(edit, &composition, &buffer.display());
                 Typing::Composing(composition, buffer)
             }
-            (Action::Cancel, Typing::Composing(composition, _) | Typing::Choosing(composition, ..)) => {
+            (Action::Cancel, Typing::Composing(composition, _)) => {
                 discard(edit, &composition);
                 Typing::Idle
+            }
+            // The document still has the kana: a candidate only goes in when it
+            // is settled. All there is to undo is the list.
+            (Action::Cancel, Typing::Choosing(composition, buffer, ..)) => {
+                Typing::Composing(composition, buffer)
             }
             (Action::Convert, Typing::Composing(composition, buffer)) => {
                 let words = self.engine.convert(&buffer.reading(), &composition.preceding(edit));

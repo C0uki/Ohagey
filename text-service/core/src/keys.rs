@@ -51,6 +51,8 @@ pub enum Action {
     Backspace,
     Convert,
     Commit,
+    /// One step back: from the candidates to the kana, and from the kana to
+    /// nothing.
     Cancel,
     Move(Move),
     /// Counted from 0, on the page that is showing.

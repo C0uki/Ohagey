@@ -310,9 +310,11 @@ static class Program
     // that was reported or found. They say nothing about how it is written, so
     // that a rewrite can be held to the same.
 
-    /// The C++ version settles the kana at every symbol and digit. The Rust one
-    /// keeps them in the text being typed, as other Japanese input methods do.
-    static readonly bool symbolsSettle = Environment.GetEnvironmentVariable("OHAGEY_SYMBOLS_SETTLE") == "1";
+    /// The Rust version does two things as other Japanese input methods do, and
+    /// the C++ one does not. It keeps symbols and digits in the text being typed,
+    /// where C++ settles the kana at every one; and Escape goes back from the
+    /// candidates to the kana, where C++ erases it all.
+    static readonly bool isCpp = Environment.GetEnvironmentVariable("OHAGEY_CPP") == "1";
 
     /// Kana, backspace, symbols and the keys that switch the mode.
     static void Editing()
@@ -334,10 +336,10 @@ static class Program
         typist.Expect("punctuation", "、。・「」", () => Symbols(",./[]"));
         // The symbol went in and then everything was taken for cancelled.
         typist.Expect("kyou and a full stop", "きょう。", () => Symbols("kyou."));
-        int heard = symbolsSettle ? 3 : 4;
+        int heard = isCpp ? 3 : 4;
         Check(LastRequest("commit").Contains($"(reading {heard}, text {heard}, "), $"the engine hears of it: {LastRequest("commit")}");
         typist.Expect("hon, a full stop and kyou", "ほん。きょう", () => Symbols("hon.kyou"));
-        if (!symbolsSettle)
+        if (!isCpp)
         {
             string sentence = typist.Try("kyou, a full stop, and converted", () => { Symbols("kyou."); Convert(); });
             Check(HasKanji(sentence) && sentence.EndsWith('。'), "a full stop is converted along with the word");
@@ -351,7 +353,7 @@ static class Program
         {
             bool wide = session.IsFullWidth;
             typist.Expect($"digits ({session})", wide ? "１２３" : "123", () => Symbols("123"));
-            if (wide || !symbolsSettle) typist.Expect("dai, a digit and kai", wide ? "だい１かい" : "だい1かい", () => Symbols("dai1kai"));
+            if (wide || !isCpp) typist.Expect("dai, a digit and kai", wide ? "だい１かい" : "だい1かい", () => Symbols("dai1kai"));
             Shifted(System.Windows.Forms.Keys.Space);
             Check(session.IsFullWidth != wide, $"Shift+Space switches the width ({session})");
         }
@@ -408,7 +410,19 @@ static class Program
             Check(next != "" && next != first && next != second && next != third, "page down leaves the first page");
             Check(LastRequest("commit").Contains("(reading 4, "), $"the engine hears of the choice: {LastRequest("commit")}");
 
-            typist.Expect("kouen, then escape", "", () => { Keys("kouen"); Convert(); Press(System.Windows.Forms.Keys.Escape); });
+            if (isCpp)
+            {
+                typist.Expect("kouen, then escape", "", () => { Keys("kouen"); Convert(); Press(System.Windows.Forms.Keys.Escape); });
+            }
+            else
+            {
+                Check(Pick("kouen, then escape", () => Press(System.Windows.Forms.Keys.Escape)) == "こうえん", "escape goes back to the kana");
+                Check(LastRequest("commit").Contains("(reading 4, text 4, "), $"which is what the engine hears of: {LastRequest("commit")}");
+                Check(Pick("  backspace", () => Press(System.Windows.Forms.Keys.Back)) == "こうえん", "so does backspace");
+                Check(Pick("  escape twice", () => Repeat(System.Windows.Forms.Keys.Escape, 2)) == "", "a second escape erases it");
+                Check(Pick("  escape, backspace, ki", () => { Press(System.Windows.Forms.Keys.Escape); Press(System.Windows.Forms.Keys.Back); Keys("ki"); }) == "こうえき", "the kana can be edited again");
+                Check(Pick("  down, escape, and converted again", () => { Repeat(System.Windows.Forms.Keys.Down, 1); Press(System.Windows.Forms.Keys.Escape); Convert(); }) == first, "and converted again, from the first candidate");
+            }
             typist.Expect("kouen, then a full stop", first + "。", () => { Keys("kouen"); Convert(); Symbols("."); });
             typist.Expect("kouen, then an exclamation mark", first + "！", () => { Keys("kouen"); Convert(); Symbols("!"); });
             typist.Expect("kouen, down, a comma and kyou", second + "、きょう", () => { Keys("kouen"); Convert(); Repeat(System.Windows.Forms.Keys.Down, 1); Symbols(",kyou"); });
