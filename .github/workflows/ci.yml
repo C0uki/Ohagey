@@ -447,6 +447,7 @@ jobs:
 
       # 公開した 0.0.1(C++ 版)から更新する人と同じ入れ方。DLL は使われていると、
       # 差し替えも登録も次の起動まで延びる。その予約も「入った」と数える。
+      # 上で登録を解除したので、先に元に戻しておく(実機では登録されたまま)。
       - name: Update from the released 0.0.1
         if: ${{ !cancelled() }}
         env:
@@ -458,6 +459,8 @@ jobs:
           if ((Get-FileHash released\ohagey-setup.exe).Hash -ne $expected) { throw "not the released 0.0.1" }
           $installed = "$env:ProgramFiles\Ohagey\OhageyTSF.dll"
           $clsid = "HKLM:\SOFTWARE\Classes\CLSID\{D2291A80-84D8-4641-9AB2-BDD1472C846B}\InProcServer32"
+          $register = Start-Process regsvr32 -ArgumentList "/s", "`"$installed`"" -Wait -PassThru
+          if ($register.ExitCode -ne 0) { throw "regsvr32 failed: $($register.ExitCode)" }
           function Install($setup, $log) {
             $run = Start-Process $setup -Wait -PassThru -ArgumentList "/VERYSILENT", "/SUPPRESSMSGBOXES", "/NORESTART", "/LOG=$PWD\$log"
             if ($run.ExitCode -ne 0) { Get-Content $log -Tail 40; throw "$setup exited with $($run.ExitCode)" }
