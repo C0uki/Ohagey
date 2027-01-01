@@ -318,7 +318,8 @@ final class WireResponseEncodingTests: XCTestCase {
 /// serving the previous client — and, once the DLL catches up, a newer client
 /// may reach an engine that has not been restarted yet.
 ///
-/// The C++ side of this is covered by `tsf/Ohagey/tools/build-and-run-wire.ps1`.
+/// The other side of this is covered by the tests in
+/// `text-service/core/src/protocol.rs`.
 /// These are the same questions asked of the generated decoder, so that a
 /// future decision to hand-roll it does not quietly drop the property.
 final class WireForwardCompatibilityTests: XCTestCase {

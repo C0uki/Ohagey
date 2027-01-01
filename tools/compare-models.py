@@ -13,7 +13,7 @@ the items on which the models differ: the rest say nothing about which one is
 better.
 
 ITEMS.json is AJIMEE-Bench (CC BY-SA 3.0, so it is downloaded and not kept
-here), EVAL.tsv is tsf/Ohagey/tools/eval-set.tsv.
+here), EVAL.tsv is text-service/tools/eval-set.tsv.
 
 .github/workflows/compare-models.yml runs all of it.
 """

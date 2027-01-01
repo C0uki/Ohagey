@@ -277,8 +277,8 @@ public enum PersonalizationLayout {
     /// ── Where 50 comes from ────────────────────────────────────────────────
     ///
     /// Training reads the whole corpus every run, so its cost grows with how
-    /// long someone has been using the IME. Measured on a release build
-    /// (`tsf/Ohagey/tools/build-and-run-training-cost.ps1`):
+    /// long someone has been using the IME. Measured on a release build,
+    /// without a base model:
     ///
     ///     100 lines    66ms      2,500 lines    747ms
     ///     500 lines   179ms      5,000 lines  1,317ms

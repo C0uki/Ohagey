@@ -71,7 +71,7 @@ public enum SettingsSchema {
         /// Non-zero turns on the TSF side's diagnostic log (decision 0033).
         ///
         /// Listed here even though nothing in Swift reads it. This enum is the
-        /// registry contract, and a name that only exists in the C++ half is a
+        /// registry contract, and a name that only exists in the Rust half is a
         /// name someone reuses: the settings app has to be able to offer the
         /// switch, and the next person adding a value has to be able to see it
         /// is taken.

@@ -63,7 +63,7 @@ public static class SettingsSchema
     /// </summary>
     /// <remarks>
     /// Read by OhageyTSF.dll, not by the engine — this is the one value in the
-    /// schema whose reader is the C++ half. It is here because the settings app
+    /// schema whose reader is the Rust half. It is here because the settings app
     /// is the only way a user can set it, and because this class is the
     /// registry contract: a name that exists only in the DLL is a name the next
     /// person adding a value cannot see is taken.
@@ -295,7 +295,7 @@ public sealed class RegistrySettingsStore : ISettingsStore
         key.SetValue(SettingsSchema.ZenzaiInferenceLimit, value.ZenzaiInferenceLimit, RegistryValueKind.DWord);
         key.SetValue(SettingsSchema.IdleTimeoutSeconds, value.IdleTimeoutSeconds, RegistryValueKind.DWord);
         // A DWORD like every other boolean here, because that is what
-        // RegGetValueW(RRF_RT_REG_DWORD) on the C++ side will accept. Written
+        // RegGetValueW(RRF_RT_REG_DWORD) in the text service will accept. Written
         // even when false so the value is visible to anyone with regedit open
         // looking for why their log is empty.
         key.SetValue(SettingsSchema.DiagnosticLog, value.DiagnosticLog ? 1 : 0, RegistryValueKind.DWord);

@@ -16,7 +16,7 @@ Microsoft Store でも打てる。変換・候補送り・確定・学習・左�
 | | 状態 |
 |---|---|
 | `engine/`(Swift) | 動く。`swift test` **204件**(2026-08-24 実測、0 失敗) |
-| `tsf/`(C++ / TSF) | **動く。実機で通った**(この段階が一番長かった) |
+| `text-service/`(Rust / TSF) | **動く。実機で通った**(2026-12-30)。C++ 版から作り直した(決定 0039) |
 | `installer/`(Inno Setup) | 動く。CI でも毎回コンパイルする |
 | `settings-app/`(WinUI 3) | 動く。**実機で入口まで通った**(スタートメニュー →
   設定 → レジストリ、決定 0038) |
@@ -91,8 +91,6 @@ Microsoft Store でも打てる。変換・候補送り・確定・学習・左�
   見分けは起動時刻か `tsf.log` でしかつかない
 
 ### 再起動を待たずに差し替える
-
-`C:\swb\issout\swap-dll.ps1`(この開発機にある)がやっていること:
 
 > **読み込み中の DLL は削除できないが、改名はできる。** 開いているハンドルは
 > ファイルに付いていくので、掴んでいるプロセスは古いコードのまま動き続け、
@@ -256,11 +254,9 @@ module: C:\Program Files\Ohagey\OhageyTSF.dll  282624 bytes  built 2026-08-18 12
 tools\fetch-backends.ps1                     # llama.cpp を取る(ビルドしない)
 ```
 
-⚠️ **`tsf\Ohagey\tools\build-and-run*.ps1` は9本とも建たなくなっていた**
-(2026-08-28 に修正)。決定 0033 で `OhageyEngineClient.cpp` がログを吐くように
-なったとき、ハーネスのソース一覧に `OhageyLog.cpp` が足されなかった。
-**DLL 本体は vcxproj 経由なので誰も気づかない** — 測定の道具だけが静かに死ぬ。
-`docs/local-setup.md` の記録表を見ること
+測定の道具は `text-service\tools\build-and-run*.ps1`。エンジンは
+`OHAGEY_ENGINE_PATH` で指定し、**何も動いていない状態で**実行する(自分で起動して
+自分で止める)。CI も同じ `ohagey-tools` を使うので、建たなくなれば気づく
 
 x64 Native Tools プロンプトから:
 

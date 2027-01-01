@@ -53,7 +53,9 @@ impl Engine {
     pub fn convert(&self, reading: &str, preceding: &str) -> Vec<String> {
         // 0 leaves the number of candidates to the engine (decision 0007).
         match self.ask(&Request::Convert { reading, n_best: 0, preceding }) {
-            Some(Reply::Converted(conversion)) => conversion.candidates,
+            Some(Reply::Converted(conversion)) => {
+                conversion.candidates.into_iter().map(|candidate| candidate.text).collect()
+            }
             _ => vec![],
         }
     }
@@ -78,8 +80,12 @@ impl Engine {
     pub fn ask(&self, request: &Request) -> Option<Reply> {
         // An engine that has been replaced leaves a dead pipe behind, which is
         // only noticed by using it.
-        let kept = self.pipe.take().and_then(|pipe| self.exchange(pipe, request));
-        kept.or_else(|| self.exchange(self.connect()?, request))
+        self.ask_again(request).or_else(|| self.exchange(self.connect()?, request))
+    }
+
+    /// Only on the connection that the last request left open.
+    pub fn ask_again(&self, request: &Request) -> Option<Reply> {
+        self.exchange(self.pipe.take()?, request)
     }
 
     fn exchange(&self, mut pipe: File, request: &Request) -> Option<Reply> {

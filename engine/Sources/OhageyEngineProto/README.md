@@ -1,6 +1,6 @@
 # OhageyEngineProto
 
-`.proto`スキーマ定義(決定0007)から生成される、`tsf/`(C++クライアント)と`engine/`(Swift
+`.proto`スキーマ定義(決定0007)から生成される、`text-service/`(Rustクライアント)と`engine/`(Swift
 サーバー)間のIPCプロトコルを表すSwift型をこのターゲットに配置します。例:
 
 - `ConvertRequest` / `ConvertResponse`(読み → 変換候補リスト)

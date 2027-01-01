@@ -29,12 +29,6 @@
   #define SwiftRuntimeDir GetEnv("LOCALAPPDATA") + "\Programs\Swift\Runtimes\6.3.3\usr\bin"
 #endif
 
-; Which text service goes in. CI passes the Rust one to build the trial
-; installer; it installs over the C++ one, and the other way round.
-#ifndef TextServiceDll
-  #define TextServiceDll "..\tsf\SampleIME\x64\Release\OhageyTSF.dll"
-#endif
-
 [Setup]
 ; Generated once, 2026-08-04. This is what Windows uses to recognise an
 ; existing installation, so it must never change: a new one turns every
@@ -102,8 +96,6 @@ Name: "ja"; MessagesFile: "compiler:Languages\Japanese.isl"
 ; Measured: a reinstall carrying a rebuilt OhageyTSF.dll left the previous DLL
 ; in place, with nothing in the log to say so. The registration that followed
 ; then registered the *old* build.
-;; The project directory is still the vendored SampleIME one; the artefact is
-; already the shipping name, so no DestName rename is needed (decision 0033).
 ; -- restartreplace: an in-use TSF DLL cannot be overwritten ----------------
 ;
 ; Once the DLL is registered as a text service, Windows loads it into every
@@ -120,7 +112,7 @@ Name: "ja"; MessagesFile: "compiler:Languages\Japanese.isl"
 ; `restartreplace` queues the replacement with MoveFileEx instead, so it
 ; happens on the next sign-in. `uninsrestartdelete` does the same on the way
 ; out. This is why IME installers ask you to sign out.
-Source: "{#TextServiceDll}"; DestDir: "{app}"; Flags: regserver 64bit ignoreversion restartreplace uninsrestartdelete
+Source: "..\text-service\target\release\OhageyTSF.dll"; DestDir: "{app}"; Flags: regserver 64bit ignoreversion restartreplace uninsrestartdelete
 ;
 ; -- What the engine needs beside it ----------------------------------------
 ;

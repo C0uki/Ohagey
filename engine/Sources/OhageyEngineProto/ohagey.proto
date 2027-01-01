@@ -1,6 +1,6 @@
 // Ohagey IPC schema (decision 0007).
 //
-// Protocol between the C++ TSF client (tsf/) and the Swift conversion server
+// Protocol between the TSF client (text-service/) and the conversion server
 // (engine/), spoken over a session-scoped named pipe (decision 0006).
 //
 // FRAMING: a named pipe is a byte stream and Protobuf is not self-delimiting,

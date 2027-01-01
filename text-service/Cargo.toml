@@ -1,5 +1,4 @@
-# The TSF text service in Rust. It replaces the C++ in tsf/ once it types as
-# well as that does; until then tsf/ is what ships.
+# The TSF text service (decision 0039), and the tools that check it.
 [workspace]
 resolver = "3"
 members = ["core", "client", "dll", "tools"]

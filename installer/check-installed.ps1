@@ -10,20 +10,20 @@
 # So this takes the fallbacks away, converts, and then asks the running process
 # where each DLL really came from.
 #
-# Needs cl.exe (it builds the harnesses) and no engine already running. The
-# harnesses redirect the engine to a scratch profile, so nothing is learned
-# into yours.
+# Needs no engine already running. The tools start the engine on a profile of
+# their own, so nothing is learned into yours.
 
 [CmdletBinding()]
 param(
     [string]$InstallDir = (Join-Path $env:ProgramFiles "Ohagey"),
+    # ohagey-tools.exe. Built from text-service/ if it is not given.
+    [string]$Tools = "",
     [string]$ScreenshotDir = ""
 )
 
 $ErrorActionPreference = "Stop"
 [Console]::OutputEncoding = [Text.Encoding]::UTF8
 
-$tools = Join-Path (Split-Path $PSScriptRoot -Parent) "tsf\Ohagey\tools"
 $engine = Join-Path $InstallDir "OhageyEngine.exe"
 if (-not (Test-Path $engine)) { throw "not installed: $engine" }
 if (Get-Process OhageyEngine -ErrorAction SilentlyContinue) {
@@ -60,20 +60,25 @@ foreach ($path in $buildPaths) {
 }
 
 # ── Conversion ──────────────────────────────────────────────────────────────
-& (Join-Path $tools "build-and-run.ps1") -BuildOnly
-if ($LASTEXITCODE -ne 0) { throw "could not build the round-trip harness" }
-& (Join-Path $tools "build-and-run-personalization.ps1") -BuildOnly
-if ($LASTEXITCODE -ne 0) { throw "could not build the personalisation harness" }
+if (-not $Tools) {
+    $workspace = Join-Path (Split-Path $PSScriptRoot -Parent) "text-service"
+    # In that directory, because that is where cargo looks for its settings.
+    Push-Location $workspace
+    try { cargo build --locked --release -p ohagey-tools } finally { Pop-Location }
+    if ($LASTEXITCODE -ne 0) { throw "could not build the tools" }
+    $Tools = Join-Path $workspace "target\release\ohagey-tools.exe"
+}
+$Tools = (Resolve-Path $Tools).Path
 
 $savedPath = $env:PATH
 $savedEngine = $env:OHAGEY_ENGINE_PATH
 try {
-    # Inherited by the engine the harness starts.
+    # Inherited by the engine the tools start.
     $env:PATH = "$env:SystemRoot\System32;$env:SystemRoot"
     $env:OHAGEY_ENGINE_PATH = $engine
 
     Write-Host "`nround trip"
-    & (Join-Path $tools "build\engine-roundtrip.exe") | Tee-Object -Variable output | Out-Host
+    & $Tools roundtrip --leave-running | Tee-Object -Variable output | Out-Host
     Check ($LASTEXITCODE -eq 0) "the installed engine converts"
 
     Write-Host "`nloaded modules"
@@ -105,11 +110,17 @@ try {
     if ($haveModels) {
         Check ([bool]($output -match "zenzaiUsed: true")) "Zenzai was used"
         Write-Host "`npersonalisation"
-        # Not the harness's default reading. Nothing about personalisation can
-        # move that one, because no candidate shares its first character with the
-        # top one; this is the reading its effect was shown with (decision 0034).
-        & (Join-Path $tools "build\engine-personalization.exe") 20 "ふくをきる" | Out-Host
+        & $Tools personalization | Out-Host
         Check ($LASTEXITCODE -eq 0) "the installed engine trains and applies a personal model"
+
+        # What a word, a text or a choice may not do to the other conversions.
+        # learning only reports, and is here so that it does not break unseen.
+        foreach ($tool in @("userdict"), @("imported", "--reading=ふくをきる", "--target=服を切る"),
+                 @("context"), @("stability", "--rounds=10"), @("learning", "--settle-seconds=1")) {
+            Write-Host "`n$tool"
+            & $Tools @tool | Out-Host
+            Check ($LASTEXITCODE -eq 0) $tool[0]
+        }
     }
     else {
         $message = "the models were not downloaded: Zenzai and personalisation were NOT checked"

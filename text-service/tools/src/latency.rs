@@ -8,20 +8,15 @@
 //! nothing is learnt, and starting a process is never part of a time.
 //!
 //! The numbers belong to the machine as much as to the engine, so none of them
-//! is a failure. Compare two engines, or this with the same tool for the C++
-//! text service, on one machine: `latency <path of OhageyEngine.exe>`.
+//! is a failure. Compare two engines on one machine, and a release build: a
+//! debug one is several times slower.
 
-use std::error::Error;
-use std::os::windows::process::CommandExt;
-use std::path::{Path, PathBuf};
-use std::process::{Child, Command, Stdio};
 use std::thread::sleep;
 use std::time::{Duration, Instant};
 
-use ohagey_client::engine::{Engine, is_running};
-use ohagey_core::protocol::{Conversion, Reply, Request};
+use ohagey_core::protocol::{Conversion, Request};
 
-type Result<T> = std::result::Result<T, Box<dyn Error>>;
+use crate::harness::{Options, Profile, Result, Started, top};
 
 /// Long enough for the engine to finish what it does on its own at startup, and
 /// about as long as it takes someone to type a word.
@@ -112,80 +107,12 @@ const WARM: [(&str, &[&str]); 4] = [
     ),
 ];
 
-/// A directory of its own for what the engine keeps, gone afterwards.
-struct Profile(PathBuf);
-
-impl Profile {
-    fn new() -> Result<Self> {
-        let path = std::env::temp_dir().join(format!("ohagey-latency-{}", std::process::id()));
-        std::fs::create_dir(&path)?;
-        Ok(Self(path))
-    }
-}
-
-impl Drop for Profile {
-    fn drop(&mut self) {
-        let _ = std::fs::remove_dir_all(&self.0);
-    }
-}
-
-/// An engine that was started here, so that it can be ended here. Stopping one
-/// by name could stop someone else's.
-struct Started {
-    process: Child,
-    engine: Engine,
-}
-
-impl Started {
-    fn new(path: &Path, profile: &Profile) -> Result<Self> {
-        const CREATE_NO_WINDOW: u32 = 0x0800_0000;
-        let process = Command::new(path)
-            .env("LOCALAPPDATA", &profile.0)
-            .creation_flags(CREATE_NO_WINDOW)
-            .stdin(Stdio::null())
-            .stdout(Stdio::null())
-            .stderr(Stdio::null())
-            .spawn()?;
-        let mut started = Self { process, engine: Engine::default() };
-        let begun = Instant::now();
-        // Waited for, because asking would start another one.
-        while !is_running()? {
-            if let Some(status) = started.process.try_wait()? {
-                return Err(format!("the engine ended while starting: {status}").into());
-            }
-            if begun.elapsed() > Duration::from_secs(60) {
-                return Err("the engine never started listening".into());
-            }
-            sleep(Duration::from_millis(5));
-        }
-        Ok(started)
-    }
-
-    fn time(&self, request: &Request) -> Result<(Duration, Reply)> {
-        let asked = Instant::now();
-        let reply = self.engine.ask(request);
-        let took = asked.elapsed();
-        match reply {
-            None => Err("the engine stopped answering".into()),
-            Some(Reply::Refused { code, message }) => Err(format!("refused: {code} {message}").into()),
-            Some(reply) => Ok((took, reply)),
-        }
-    }
-
-    fn convert(&self, reading: &str) -> Result<(Duration, Conversion)> {
-        // 0 is what the text service asks for: as many as the engine likes.
-        match self.time(&Request::Convert { reading, n_best: 0, preceding: "" })? {
-            (took, Reply::Converted(conversion)) => Ok((took, conversion)),
-            _ => Err("not an answer to a conversion".into()),
-        }
-    }
-}
-
-impl Drop for Started {
-    fn drop(&mut self) {
-        let _ = self.process.kill();
-        let _ = self.process.wait();
-    }
+/// How long until the candidates are there. 0 is what the text service asks for:
+/// as many as the engine likes.
+fn convert(engine: &Started, reading: &str) -> Result<(Duration, Conversion)> {
+    let asked = Instant::now();
+    let conversion = engine.convert(reading, 0, "")?;
+    Ok((asked.elapsed(), conversion))
 }
 
 /// Nearest rank: always a time that was really measured.
@@ -212,31 +139,27 @@ fn report(name: &str, times: &[Duration], unit: Duration) {
 const MS: Duration = Duration::from_millis(1);
 const US: Duration = Duration::from_micros(1);
 
-fn main() -> Result<()> {
-    let path = PathBuf::from(std::env::args_os().nth(1).ok_or("usage: latency <path of OhageyEngine.exe>")?);
-    if is_running()? {
-        return Err("an engine is already running, and this has to start its own".into());
-    }
+pub fn run(options: Options) -> Result<()> {
+    options.done()?;
     let profile = Profile::new()?;
-    println!("engine: {}", path.display());
 
-    println!("\nfirst conversion of a new engine (ms)");
+    println!("first conversion of a new engine (ms)");
     let mut zenzai = true;
     for (name, pause, readings) in FIRST {
         let mut times = vec![];
         for reading in readings {
-            let started = Started::new(&path, &profile)?;
+            let engine = Started::new(&profile)?;
             sleep(pause);
-            let (took, conversion) = started.convert(reading)?;
+            let (took, conversion) = convert(&engine, reading)?;
             times.push(took);
             zenzai &= conversion.zenzai_used;
         }
         report(name, &times, MS);
     }
 
-    let started = Started::new(&path, &profile)?;
+    let engine = Started::new(&profile)?;
     sleep(A_WORD);
-    started.convert("はじめ")?;
+    convert(&engine, "はじめ")?;
 
     // In turn, so that running out of time shortens each of the groups rather
     // than losing the last.
@@ -251,19 +174,21 @@ fn main() -> Result<()> {
                 println!("stopped early: this machine is too slow for the whole list");
                 break 'all;
             }
-            let (took, conversion) = started.convert(reading)?;
+            let (took, conversion) = convert(&engine, reading)?;
             times.push(took);
             zenzai &= conversion.zenzai_used;
             // What really comes between two conversions, and it leaves the
             // converter in another state than a conversion does.
-            if let Some(text) = conversion.candidates.first() {
-                commits.push(started.time(&Request::Commit { reading, text, learn: false })?.0);
-            }
+            let asked = Instant::now();
+            engine.commit(reading, top(&conversion), false)?;
+            commits.push(asked.elapsed());
         }
     }
     let mut pings = vec![];
     for _ in 0..PINGS {
-        pings.push(started.time(&Request::Ping)?.0);
+        let asked = Instant::now();
+        engine.ask(&Request::Ping)?;
+        pings.push(asked.elapsed());
     }
 
     println!("\nafter that (ms, every reading different)");
