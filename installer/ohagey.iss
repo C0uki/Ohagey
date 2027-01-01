@@ -122,15 +122,6 @@ Name: "ja"; MessagesFile: "compiler:Languages\Japanese.isl"
 ; out. This is why IME installers ask you to sign out.
 Source: "{#TextServiceDll}"; DestDir: "{app}"; Flags: regserver 64bit ignoreversion restartreplace uninsrestartdelete
 ;
-; -- The engine: the architecture triple, not .build\release ----------------
-;
-; SwiftPM makes `.build\release` a *symbolic link* to the triple directory,
-; and creating one on Windows needs Developer Mode or elevation. It fails on an
-; ordinary machine -- every build here prints "unable to create symbolic link"
-; with I/O error 512 and leaves no such directory. Naming the link would make
-; packaging fail on exactly the machines that cannot create it.
-Source: "..\engine\.build\x86_64-unknown-windows-msvc\release\OhageyEngine.exe"; DestDir: "{app}"; Flags: ignoreversion
-;
 ; -- What the engine needs beside it ----------------------------------------
 ;
 ; The .resources directories are SwiftPM's resource bundles: the conversion
@@ -195,6 +186,18 @@ Source: "download-model.ps1"; DestDir: "{app}"; Flags: ignoreversion
 ; tools/collect-licenses.py writes the second one.
 Source: "..\LICENSE"; DestDir: "{app}"; DestName: "LICENSE.txt"; Flags: ignoreversion
 Source: "THIRD-PARTY-LICENSES.txt"; DestDir: "{app}"; Flags: ignoreversion
+;
+; -- The engine: the architecture triple, not .build\release ----------------
+;
+; SwiftPM makes `.build\release` a *symbolic link* to the triple directory,
+; and creating one on Windows needs Developer Mode or elevation. It fails on an
+; ordinary machine -- every build here prints "unable to create symbolic link"
+; with I/O error 512 and leaves no such directory. Naming the link would make
+; packaging fail on exactly the machines that cannot create it.
+;
+; Last of all the files. Any application can start the engine the moment it is
+; there, and from then on everything it loads is in use. See PrepareToInstall.
+Source: "..\engine\.build\x86_64-unknown-windows-msvc\release\OhageyEngine.exe"; DestDir: "{app}"; Flags: ignoreversion
 
 [Icons]
 ; The only way a user reaches the settings app.
@@ -331,6 +334,38 @@ begin
   end;
 end;
 
+// Stopping the engine is not enough: every application with a text box starts
+// it again as soon as Ohagey is loaded there. One did so a second after it was
+// stopped, and the installation broke off at the first DLL the engine uses
+// (decision 0033, 2027-01-01). Under another name nobody can start it, and
+// Windows allows renaming a program while it runs.
+var
+  Engine, SetAside: String;
+
+procedure SetEngineAside();
+begin
+  Engine := ExpandConstant('{app}\OhageyEngine.exe');
+  SetAside := Engine + '.old';
+  // If both are there, the one set aside was left by a setup that was killed.
+  if FileExists(Engine) then
+  begin
+    DeleteFile(SetAside);
+    if not RenameFile(Engine, SetAside) then
+      Log('The engine could not be set aside. An application may start it.');
+  end;
+end;
+
+// However Setup ends, cancelled and rolled back included.
+procedure DeinitializeSetup();
+begin
+  if SetAside = '' then
+    Exit;
+  if FileExists(Engine) then
+    DeleteFile(SetAside)
+  else
+    RenameFile(SetAside, Engine);
+end;
+
 function PrepareToInstall(var NeedsRestart: Boolean): String;
 var
   ResultCode: Integer;
@@ -349,6 +384,7 @@ begin
       Exit;
     end;
 
+  SetEngineAside();
   // /F because it has no window to close politely; /IM so instances in other
   // sessions on a shared machine are included. A failure is not fatal: if there
   // was nothing to kill, taskkill returns non-zero and the install proceeds as

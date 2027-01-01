@@ -647,6 +647,50 @@ jobs:
           Install installer\Output\ohagey-setup-rust.exe tsf-rust\OhageyTSF.dll to-rust.log
           Install installer\Output\ohagey-setup.exe tsf\SampleIME\x64\Release\OhageyTSF.dll back-to-cpp.log
 
+      # おはぎーを読み込んでいるアプリは、止めたエンジンをすぐに起動し直す(決定 0033、
+      # 2027-01-01)。その役をしながら入れる。次に、途中で止まったときにエンジンが
+      # 元に戻ること。戻ったものが動くことは、次の手順の測定が示す。
+      - name: Install while an application keeps starting the engine
+        if: ${{ !cancelled() }}
+        run: |
+          $setup = "installer\Output\ohagey-setup.exe"
+          $silent = "/VERYSILENT", "/SUPPRESSMSGBOXES", "/NORESTART"
+          $app = "$env:ProgramFiles\Ohagey"
+          $engine = "$app\OhageyEngine.exe"
+          $built = (Get-FileHash $engine).Hash
+          function Assert-Engine {
+            if ((Get-FileHash $engine).Hash -ne $built) { throw "another engine is there" }
+            if (Test-Path "$engine.old") { throw "the engine that was set aside is still there" }
+          }
+
+          $application = Start-ThreadJob -ArgumentList $engine {
+            param($engine)
+            while ($true) {
+              if (-not (Get-Process OhageyEngine -ErrorAction SilentlyContinue)) {
+                try { Start-Process $engine -WindowStyle Hidden -ErrorAction Stop; "started $(Get-Date -Format HH:mm:ss.fff)" } catch {}
+              }
+              Start-Sleep -Milliseconds 100
+            }
+          }
+          Start-Sleep 3
+          $exit = (Start-Process $setup -Wait -PassThru -ArgumentList ($silent + "/LOG=$PWD\restarted.log")).ExitCode
+          Start-Sleep 2
+          Stop-Job $application
+          $started = @(Receive-Job $application)
+          $started | Write-Host
+          Get-Process OhageyEngine -ErrorAction SilentlyContinue | Stop-Process -Force
+          if ($exit -ne 0) { Get-Content restarted.log -Tail 30; throw "setup exited with $exit" }
+          if ($started.Count -lt 2) { throw "the engine was not started before and after: $started" }
+          Assert-Engine
+
+          Start-Sleep 2
+          $held = [IO.File]::Open("$app\BlocksRuntime.dll", "Open", "Read", "None")
+          try { $exit = (Start-Process $setup -Wait -PassThru -ArgumentList ($silent + "/LOG=$PWD\halfway.log")).ExitCode }
+          finally { $held.Close() }
+          if ($exit -eq 0) { throw "setup replaced a file that was in use" }
+          Write-Host "a file in use: exited with $exit"
+          Assert-Engine
+
       # 数字を残すだけで、遅くても落とさない。ランナーの速さは一定ではないので、
       # 比べるなら同じジョブの中で測ること。
       - name: Conversion latency
