@@ -2,6 +2,7 @@
 //! whose right answer is known.
 
 use std::error::Error;
+use std::os::windows::io::AsRawHandle;
 use std::os::windows::process::CommandExt;
 use std::path::PathBuf;
 use std::process::{Child, Command, Stdio};
@@ -10,6 +11,7 @@ use std::time::{Duration, Instant};
 
 use ohagey_client::engine::{Engine, is_running};
 use ohagey_core::protocol::{Conversion, Reply, Request};
+use windows::Win32::Foundation::{HANDLE, HANDLE_FLAG_INHERIT, HANDLE_FLAGS, SetHandleInformation};
 
 pub type Result<T> = std::result::Result<T, Box<dyn Error>>;
 
@@ -58,6 +60,7 @@ impl<'a> Started<'a> {
         if is_running()? {
             return Err("an engine is already running, and this has to start its own: stop it first".into());
         }
+        keep_output_to_ourselves();
         let process = Command::new(path)
             .env("LOCALAPPDATA", &profile.0)
             .creation_flags(CREATE_NO_WINDOW)
@@ -123,6 +126,17 @@ impl Drop for Started<'_> {
     fn drop(&mut self) {
         let _ = self.process.kill();
         let _ = self.process.wait();
+    }
+}
+
+/// `std` hands a new process every inheritable handle, our own output among
+/// them. An engine left running would hold it open, and whoever reads it through
+/// a pipe would wait for the engine to end.
+fn keep_output_to_ourselves() {
+    for handle in [std::io::stdout().as_raw_handle(), std::io::stderr().as_raw_handle()] {
+        // SAFETY: a handle that is not valid is only refused, and a console
+        // needs no change.
+        let _ = unsafe { SetHandleInformation(HANDLE(handle), HANDLE_FLAG_INHERIT.0, HANDLE_FLAGS(0)) };
     }
 }
 

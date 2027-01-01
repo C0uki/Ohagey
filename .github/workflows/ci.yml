@@ -400,6 +400,7 @@ jobs:
       # **ビルド元を消してから**変換させる。artifact はエンジンがビルドされたのと
       # 同じパスに展開されるので、残しておくと辞書が無くてもそこから見つかる。
       - name: Convert with the installed engine
+        timeout-minutes: 10
         run: |
           Remove-Item -Recurse -Force engine\.build, swift-runtime, backends, settings-app\src\Ohagey.Settings\bin
           ./installer/check-installed.ps1 -ScreenshotDir screenshots -Tools text-service\target\release\ohagey-tools.exe

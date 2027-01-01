@@ -90,6 +90,7 @@ version = "0.0.1"
 dependencies = [
  "ohagey-client",
  "ohagey-core",
+ "windows",
 ]
 
 [[package]]
