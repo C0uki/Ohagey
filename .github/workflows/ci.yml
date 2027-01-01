@@ -5,9 +5,8 @@ on:
     branches: [ main ]
   pull_request:
 
-# docs/roadmap.md 参照。engine/・tsf/・settings-app/ のロジック・installer/ の
-# 4つが実際に回っている。CI で検証できない部分は各ジョブのコメントに書いてある
-# (TSF の登録には管理者権限、設定アプリの WinUI 本体には Visual Studio が要る)。
+# エンジン・テキストサービス・設定アプリを別々のジョブで建て、最後の installer が
+# それをまとめて、インストールした物で実際に打つ。
 
 # Windows のランナーは `windows-latest` ではなく版を固定する。
 # latest は予告なく次の Visual Studio へ動く。2026-12 に VS 2026(MSVC 14.52)へ
@@ -148,146 +147,10 @@ jobs:
           path: swift-runtime
           if-no-files-found: error
 
-  # TSF テキストサービス (C++ / MSBuild, 決定 0002 / 0003 / 0018 / 0020)。
-  #
-  # MSBuild は決定 0020 の連携ターゲット経由で `swift build` も呼ぶため
-  # llama.cpp が要る。以前は engine ジョブが llama.cpp をビルドしてキャッシュに
-  # 入れるのを待っていた（`needs: engine`）が、ビルドをやめてダウンロードにした
-  # ので待つ理由が無くなり、engine と並列に走る。
-  #
-  # ここで engine のビルドを切らずに通しているのは、**連携そのものを検証する**ため。
-  # 誰も実行しないビルド統合は壊れたまま気づかれない。
-  tsf:
-    name: tsf — MSBuild x64 (+ engine 連携)
-    runs-on: windows-2022
-    steps:
-      - uses: actions/checkout@v4
-
-      - name: Allow long paths
-        run: git config --global core.longpaths true
-
-      - name: Set up MSVC (x64)
-        uses: ilammy/msvc-dev-cmd@v1
-        with:
-          arch: x64
-
-      # エンジンが要らないので先に走らせる。選択行の色のコントラストと、描いた行が
-      # クリックした行と一致することは試験で落とす。見た目の良し悪しは判定できない
-      # ので、画像を成果物に残す。
-      - name: Candidate window (colours, preview)
-        run: |
-          ./tsf/Ohagey/tools/build-and-run-theme.ps1
-          if ($LASTEXITCODE -ne 0) { throw "theme selftest failed" }
-          ./tsf/Ohagey/tools/build-and-run-preview.ps1 -Sheets -OutputDir candidate-preview
-          if ($LASTEXITCODE -ne 0) { throw "candidate preview failed" }
-
-      - uses: actions/upload-artifact@v4
-        with:
-          name: candidate-preview
-          path: candidate-preview/*.png
-          if-no-files-found: error
-
-      - name: Set up Swift
-        uses: compnerd/gha-setup-swift@main
-        with:
-          branch: swift-6.3.3-release
-          tag: 6.3.3-RELEASE
-
-      - name: Fetch llama.cpp backends
-        run: ./tools/fetch-backends.ps1 -Backends cpu
-
-      - name: Build (Debug and Release)
-        working-directory: tsf/SampleIME
-        run: |
-          $llama = "${{ github.workspace }}\backends"
-
-          # swift.exe by absolute path rather than trusting PATH. MSBuild's Exec
-          # goes through cmd.exe, and on this runner the Swift toolchain — added
-          # to a PATH that is already long — is not visible by the time cmd
-          # looks. The engine job does not hit this because it calls swift from
-          # pwsh directly.
-          $swift = (Get-Command swift -ErrorAction SilentlyContinue)?.Source
-          if (-not $swift) { throw "swift.exe not found; the Swift setup step did not take" }
-          Write-Host "swift: $swift"
-
-          # LIB as the Swift setup left it, handed to the engine build so it
-          # links against the same MSVC its clang compiled with. MSBuild
-          # otherwise replaces LIB with the toolset it picked for the C++
-          # project, and this runner has more than one installed — the mismatch
-          # surfaces as `lld-link: error: undefined symbol: __std_rotate`, an
-          # STL helper the headers call and the other toolset's msvcprt.lib
-          # does not export. See tsf/Ohagey.Engine.targets.
-          # Semicolons escaped: msbuild splits /p: values on ';' and would read
-          # a path list as several properties (MSB1006). It unescapes %3B when
-          # the property is expanded, so the targets file sees the real value.
-          $swiftLib = $env:LIB -replace ';', '%3B'
-          Write-Host "LIB (Swift): $env:LIB"
-
-          foreach ($config in @("Debug", "Release")) {
-            msbuild SampleIME.vcxproj /t:Rebuild `
-              /p:Configuration=$config /p:Platform=x64 `
-              /p:OhageyLlamaLibDir="$llama" `
-              /p:OhageySwiftExe="$swift" `
-              /p:OhageySwiftLib="$swiftLib" `
-              /nologo /v:minimal
-            if ($LASTEXITCODE -ne 0) { throw "$config build failed" }
-          }
-
-      # 実際に IME として動かすには TSF への登録（管理者権限）が要るので、CI で
-      # 検証できるのはここまで。DLL が出来て COM のエクスポートが揃っていること。
-      - name: Check the DLL exports
-        working-directory: tsf/SampleIME
-        run: |
-          # Joined into one string on purpose. dumpbin returns an array of
-          # lines, and `-notmatch` against an array filters it — returning every
-          # line that does not match, which is almost all of them and therefore
-          # truthy. The check then fails whether or not the export is there.
-          # OhageyTSF.dll, not SampleIME.dll: the project keeps the vendored
-          # name but the artefact is the shipping one (決定 0033). Asserted
-          # rather than globbed so a TargetName that silently stopped applying
-          # fails here instead of shipping under the sample's name.
-          $dll = "x64\Release\OhageyTSF.dll"
-          if (-not (Test-Path $dll)) { throw "expected $dll; found: $((Get-ChildItem x64\Release -Filter *.dll).Name -join ', ')" }
-
-          # Joined into one string on purpose. dumpbin returns an array of
-          # lines, and `-notmatch` against an array filters it — returning every
-          # line that does not match, which is almost all of them and therefore
-          # truthy. The check then fails whether or not the export is there.
-          $exports = (dumpbin /exports $dll) -join "`n"
-          foreach ($name in @("DllGetClassObject", "DllCanUnloadNow", "DllRegisterServer", "DllUnregisterServer")) {
-            if ($exports -notmatch $name) { throw "missing export: $name" }
-          }
-          Write-Host "all four COM exports present"
-
-          # 全アプリに読み込まれる DLL なので、VC++ 再頒布可能パッケージの有無に
-          # 左右されてはいけない(決定 0033)。CRT は静的リンクしてある。
-          $imports = (dumpbin /dependents $dll) -join "`n"
-          if ($imports -match '(?i)(msvcp|vcruntime)\w*\.dll') { throw "depends on the VC++ runtime: $($matches[0])" }
-          Write-Host "no VC++ runtime dependency"
-
-      # 走らせるもの: エンジンもパイプもプロファイルも要らない自己検査。
-      #
-      # ワイヤの試験がここにあるのは、**更新のたびに必ず混在が起きる**からである
-      # (決定 0032 の追記)。インストーラが走った瞬間にエンジンは入れ替わるが、
-      # TSF DLL は全アプリに読み込まれていて置き換えられず、再起動を待つ。
-      # その間、この機械上のすべての変換が「新しいエンジン × 古いクライアント」
-      # である。手書きの reader がそれに耐えるかは、実機を待たずに確かめられる。
-      - name: Selftests (kana, wire format)
-        run: |
-          ./tsf/Ohagey/tools/build-and-run-kana.ps1
-          if ($LASTEXITCODE -ne 0) { throw "kana selftest failed" }
-          ./tsf/Ohagey/tools/build-and-run-wire.ps1
-          if ($LASTEXITCODE -ne 0) { throw "wire selftest failed" }
-
-      - uses: actions/upload-artifact@v4
-        with:
-          name: tsf-release
-          path: tsf/SampleIME/x64/Release/OhageyTSF.dll
-          if-no-files-found: error
-
-  # TSF の Rust 版。揃うまで配るのは上の tsf ジョブの C++ 版。
+  # TSF テキストサービス (Rust, 決定 0039)。かな・通信形式・配色・落ちた時の保護の
+  # 検査は、どれも cargo test の中にある。
   text-service:
-    name: text-service — Rust 版の TSF
+    name: text-service — TSF テキストサービス
     runs-on: windows-2022
     defaults:
       run:
@@ -312,29 +175,25 @@ jobs:
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
           cargo test --locked --workspace --release
 
-      - name: Build the DLL
+      - name: Build the DLL and the tools
         run: |
-          cargo build --locked --release
+          cargo build --locked --workspace --release
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
           Get-Item target\release\OhageyTSF.dll | Select-Object Name, Length
 
       - uses: actions/upload-artifact@v4
         with:
-          name: tsf-rust
-          path: text-service/target/release/OhageyTSF.dll
+          name: text-service-release
+          path: |
+            text-service/target/release/OhageyTSF.dll
+            text-service/target/release/ohagey-tools.exe
           if-no-files-found: error
 
-      - uses: actions/upload-artifact@v4
-        with:
-          name: tools-rust
-          path: text-service/target/release/latency.exe
-          if-no-files-found: error
-
-      # tsf ジョブの candidate-preview と同じ並びで、C++ 版と見比べるため。
+      # 見た目の良し悪しは判定できないので、人が見るための画像。
       - uses: actions/upload-artifact@v4
         if: ${{ !cancelled() }}
         with:
-          name: candidate-preview-rust
+          name: candidate-preview
           path: text-service/target/candidate-preview/*.png
           if-no-files-found: error
 
@@ -392,8 +251,8 @@ jobs:
   # 入れていて起動できない構成だった)。パスの間違いはビルドを壊さないので、
   # 実際にパッケージするまで誰も気づかない。
   #
-  # engine と tsf の成果物は各ジョブから artifact で受け取る。ここで組み直すと
-  # llama.cpp の取得と MSBuild をもう一度やることになり、しかも
+  # engine と text-service の成果物は各ジョブから artifact で受け取る。ここで組み直すと
+  # 同じビルドをもう一度やることになり、しかも
   # **CI がパッケージするものと CI がテストしたものが別物になる**。
   #
   # ここで出来る `ohagey-setup` は**配布物と同じ構成**である。
@@ -401,11 +260,11 @@ jobs:
     name: installer — iscc とインストール後の変換
     runs-on: windows-2022
     timeout-minutes: 30
-    needs: [engine, tsf, text-service, settings-app]
+    needs: [engine, text-service, settings-app]
     steps:
       - uses: actions/checkout@v4
 
-      # ハーネスの cl と、fetch-backends.ps1 が使う vcomp140.dll のため。
+      # dumpbin と、fetch-backends.ps1 が使う vcomp140.dll のため。
       - name: Set up MSVC (x64)
         uses: ilammy/msvc-dev-cmd@v1
         with:
@@ -425,8 +284,8 @@ jobs:
 
       - uses: actions/download-artifact@v4
         with:
-          name: tsf-release
-          path: tsf/SampleIME/x64/Release
+          name: text-service-release
+          path: text-service/target/release
 
       - uses: actions/download-artifact@v4
         with:
@@ -478,15 +337,21 @@ jobs:
           Write-Host "iscc: $($iscc.FullName)"
           "ISCC=$($iscc.FullName)" >> $env:GITHUB_ENV
 
-      - uses: actions/download-artifact@v4
-        with:
-          name: tsf-rust
-          path: tsf-rust
-
-      - uses: actions/download-artifact@v4
-        with:
-          name: tools-rust
-          path: tools-rust
+      # 全アプリに読み込まれる DLL なので、VC++ 再頒布可能パッケージの有無に
+      # 左右されてはいけない(決定 0033)。CRT は静的リンクしてある。
+      #
+      # dumpbin の出力は行の配列なので、1つの文字列にしてから見る。配列への
+      # `-notmatch` は絞り込みになり、いつでも真になる。
+      - name: Check the exports and the dependencies of the DLL
+        run: |
+          $dll = "text-service\target\release\OhageyTSF.dll"
+          $exports = (dumpbin /exports $dll) -join "`n"
+          foreach ($name in "DllGetClassObject", "DllCanUnloadNow", "DllRegisterServer", "DllUnregisterServer") {
+            if ($exports -notmatch $name) { throw "missing export: $name" }
+          }
+          if ($exports -notmatch '\b4 number of names') { throw "exports more than the four:`n$exports" }
+          $imports = (dumpbin /dependents $dll) -join "`n"
+          if ($imports -match '(?i)(msvcp|vcruntime)\w*\.dll') { throw "depends on the VC++ runtime: $($matches[0])" }
 
       - name: Compile the installer
         env:
@@ -498,28 +363,17 @@ jobs:
           # artifact が来ていないのかが分からない。
           foreach ($path in @(
             "engine\.build\x86_64-unknown-windows-msvc\release\OhageyEngine.exe",
-            "tsf\SampleIME\x64\Release\OhageyTSF.dll",
-            "tsf-rust\OhageyTSF.dll")) {
+            "text-service\target\release\OhageyTSF.dll")) {
             if (-not (Test-Path $path)) { throw "artifact missing: $path" }
             Write-Host "have $path"
           }
           & $env:ISCC "/DSwiftRuntimeDir=$PWD\swift-runtime" "/DBuild=$build" installer\ohagey.iss
           if ($LASTEXITCODE -ne 0) { throw "iscc failed" }
-          # Rust 版を実機で試すためのもの。違うのは OhageyTSF.dll だけ。
-          & $env:ISCC "/DSwiftRuntimeDir=$PWD\swift-runtime" "/DBuild=$build" "/DTextServiceDll=$PWD\tsf-rust\OhageyTSF.dll" `
-            /Fohagey-setup-rust installer\ohagey.iss
-          if ($LASTEXITCODE -ne 0) { throw "iscc failed for the Rust version" }
 
       - uses: actions/upload-artifact@v4
         with:
           name: ohagey-setup
           path: installer/Output/ohagey-setup.exe
-          if-no-files-found: error
-
-      - uses: actions/upload-artifact@v4
-        with:
-          name: ohagey-setup-rust
-          path: installer/Output/ohagey-setup-rust.exe
           if-no-files-found: error
 
       # ここから先が、パスの突き合わせでは見つからないもの — **そもそも [Files] に
@@ -548,7 +402,7 @@ jobs:
       - name: Convert with the installed engine
         run: |
           Remove-Item -Recurse -Force engine\.build, swift-runtime, backends, settings-app\src\Ohagey.Settings\bin
-          ./installer/check-installed.ps1 -ScreenshotDir screenshots
+          ./installer/check-installed.ps1 -ScreenshotDir screenshots -Tools text-service\target\release\ohagey-tools.exe
           if ($LASTEXITCODE -ne 0) { throw "the installed engine does not work" }
 
       # 登録された DLL で実際に打ち、変換して確定する(決定 0033)。キーボードからと、
@@ -559,9 +413,8 @@ jobs:
           Set-ItemProperty HKCU:\Software\Ohagey DiagnosticLog 1 -Type DWord
           # 選んだ候補を覚えると、次に同じ読みを変換したときの順番が変わる。
           Set-ItemProperty HKCU:\Software\Ohagey LearningEnabled 0 -Type DWord
-          $env:OHAGEY_SCREENSHOTS = "candidate-screenshots\cpp"
-          $env:OHAGEY_CPP = "1"
-          dotnet run --project tsf\Ohagey\tools\tip-mode -c Release -- --type
+          $env:OHAGEY_SCREENSHOTS = "candidate-screenshots"
+          dotnet run --project text-service\tools\tip-mode -c Release -- --type
           $failed = $LASTEXITCODE -ne 0
           Remove-ItemProperty HKCU:\Software\Ohagey LearningEnabled
           Write-Host "--- engine.log"
@@ -571,54 +424,17 @@ jobs:
           Get-Process OhageyEngine -ErrorAction SilentlyContinue | Stop-Process -Force
           if ($failed) { throw "typing with the installed Ohagey does not work" }
 
-      # ── Rust 版 ──
-      # 配布物には入れず、インストールした物の隣に置いて登録し直す。エンジンは DLL の
-      # 隣から起動される(決定 0033)。C++ 版で落ちても、こちらの結果は見たい。
-      - name: Register the Rust text service
-        if: ${{ !cancelled() }}
-        run: |
-          $exports = (dumpbin /exports tsf-rust\OhageyTSF.dll) -join "`n"
-          foreach ($name in "DllGetClassObject", "DllCanUnloadNow", "DllRegisterServer", "DllUnregisterServer") {
-            if ($exports -notmatch $name) { throw "missing export: $name" }
-          }
-          if ($exports -notmatch '\b4 number of names') { throw "exports more than the four:`n$exports" }
-          $imports = (dumpbin /dependents tsf-rust\OhageyTSF.dll) -join "`n"
-          if ($imports -match '(?i)(msvcp|vcruntime)\w*\.dll') { throw "depends on the VC++ runtime: $($matches[0])" }
-
-          $dll = "$env:ProgramFiles\Ohagey\OhageyTSF-rust.dll"
-          Copy-Item tsf-rust\OhageyTSF.dll $dll
-          $register = Start-Process regsvr32 -ArgumentList "/s", "`"$dll`"" -Wait -PassThru
-          if ($register.ExitCode -ne 0) { throw "regsvr32 failed: $($register.ExitCode)" }
-          $registered = (Get-ItemProperty "HKLM:\SOFTWARE\Classes\CLSID\{D2291A80-84D8-4641-9AB2-BDD1472C846B}\InProcServer32").'(default)'
-          if ($registered -ne $dll) { throw "registered $registered instead" }
-
-      - name: Type with the Rust text service
-        if: ${{ !cancelled() }}
-        run: |
-          Move-Item "$env:LOCALAPPDATA\Ohagey\tsf.log" "$env:LOCALAPPDATA\Ohagey\tsf-cpp.log" -Force -ErrorAction SilentlyContinue
-          $env:OHAGEY_SCREENSHOTS = "candidate-screenshots\rust"
-          Set-ItemProperty HKCU:\Software\Ohagey LearningEnabled 0 -Type DWord
-          dotnet run --project tsf\Ohagey\tools\tip-mode -c Release -- --type
-          $failed = $LASTEXITCODE -ne 0
-          Remove-ItemProperty HKCU:\Software\Ohagey LearningEnabled
-          $log = Get-Content "$env:LOCALAPPDATA\Ohagey\tsf.log" -ErrorAction SilentlyContinue
-          Write-Host "--- tsf.log"
-          $log | Select-Object -Last 80
-          Get-Process OhageyEngine -ErrorAction SilentlyContinue | Stop-Process -Force
-          if ($failed) { throw "typing with the Rust text service does not work" }
-          if (-not ($log -match 'module: .*OhageyTSF-rust\.dll')) { throw "that was not the Rust text service" }
-
-      # 候補ウィンドウが本物の画面でどう見えるか。C++ 版と Rust 版を並べて見る。
+      # 候補ウィンドウが本物の画面でどう見えるか。
       - uses: actions/upload-artifact@v4
         if: ${{ !cancelled() }}
         with:
           name: candidate-screenshots
           path: candidate-screenshots
 
-      - name: Unregister the Rust text service
+      - name: Unregister the text service
         if: ${{ !cancelled() }}
         run: |
-          $dll = "$env:ProgramFiles\Ohagey\OhageyTSF-rust.dll"
+          $dll = "$env:ProgramFiles\Ohagey\OhageyTSF.dll"
           $unregister = Start-Process regsvr32 -ArgumentList "/s", "/u", "`"$dll`"" -Wait -PassThru
           if ($unregister.ExitCode -ne 0) { throw "regsvr32 /u failed: $($unregister.ExitCode)" }
           # 言語のキー(0x00000411)は空になっても Windows が残す。見るのはその中。
@@ -628,35 +444,41 @@ jobs:
             if (Test-Path $left) { throw "still there: $left" }
           }
 
-      # 実機と同じ入れ方: C++ 版が入っている所へ Rust 版を上書きし、また C++ 版に戻す。
-      # DLL は使われていると、差し替えも登録も次の起動まで延びる。その予約も「入った」と
-      # 数える。上で登録を解除したので、先に元に戻しておく(実機では登録されたまま)。
-      - name: Install the Rust version over it, and go back
+      # 公開した 0.0.1(C++ 版)から更新する人と同じ入れ方。DLL は使われていると、
+      # 差し替えも登録も次の起動まで延びる。その予約も「入った」と数える。
+      - name: Update from the released 0.0.1
         if: ${{ !cancelled() }}
+        env:
+          GH_TOKEN: ${{ github.token }}
         run: |
+          gh release download v0.0.1 --pattern ohagey-setup.exe --dir released
+          if ($LASTEXITCODE -ne 0) { throw "could not download 0.0.1" }
+          $expected = "b8c85017e35475d67d3bf104d9847d1f6ad4ae83ee0198dc2b7ee968efc8dd35"
+          if ((Get-FileHash released\ohagey-setup.exe).Hash -ne $expected) { throw "not the released 0.0.1" }
           $installed = "$env:ProgramFiles\Ohagey\OhageyTSF.dll"
           $clsid = "HKLM:\SOFTWARE\Classes\CLSID\{D2291A80-84D8-4641-9AB2-BDD1472C846B}\InProcServer32"
-          $register = Start-Process regsvr32 -ArgumentList "/s", "`"$installed`"" -Wait -PassThru
-          if ($register.ExitCode -ne 0) { throw "regsvr32 failed: $($register.ExitCode)" }
-          function Install($setup, $dll, $log) {
+          function Install($setup, $log) {
             $run = Start-Process $setup -Wait -PassThru -ArgumentList "/VERYSILENT", "/SUPPRESSMSGBOXES", "/NORESTART", "/LOG=$PWD\$log"
             if ($run.ExitCode -ne 0) { Get-Content $log -Tail 40; throw "$setup exited with $($run.ExitCode)" }
             Select-String -Path $log -Pattern "OhageyTSF|regist|restart" | Select-Object -Last 20 | ForEach-Object Line
             $registered = (Get-ItemProperty $clsid).'(default)'
             if ($registered -ne $installed) { throw "registered $registered instead" }
-            # 予約が複数あれば、起動時に最後のものが残る。いま置いてある物より予約を先に見る。
-            # 並びは「元、先」の組で、元は `\??\C:\...` か、新しい Windows では `*1\??\C:\...`。
-            $moves = @((Get-ItemProperty "HKLM:\SYSTEM\CurrentControlSet\Control\Session Manager").PendingFileRenameOperations)
-            $source = $installed
-            for ($i = 0; $i + 1 -lt $moves.Count; $i += 2) {
-              if ($moves[$i + 1].EndsWith($installed)) { $source = $moves[$i] -replace '^.*?\\\?\?\\' }
-            }
-            if ((Get-FileHash $source).Hash -eq (Get-FileHash $dll).Hash) { Write-Host "$setup is in: $source"; return }
-            $moves | Where-Object { $_ -like "*Ohagey*" } | Write-Host
-            throw "$setup left another OhageyTSF.dll"
           }
-          Install installer\Output\ohagey-setup-rust.exe tsf-rust\OhageyTSF.dll to-rust.log
-          Install installer\Output\ohagey-setup.exe tsf\SampleIME\x64\Release\OhageyTSF.dll back-to-cpp.log
+          Install released\ohagey-setup.exe to-released.log
+          Install installer\Output\ohagey-setup.exe from-released.log
+
+          # 予約が複数あれば、起動時に最後のものが残る。いま置いてある物より予約を先に見る。
+          # 並びは「元、先」の組で、元は `\??\C:\...` か、新しい Windows では `*1\??\C:\...`。
+          $moves = @((Get-ItemProperty "HKLM:\SYSTEM\CurrentControlSet\Control\Session Manager").PendingFileRenameOperations)
+          $source = $installed
+          for ($i = 0; $i + 1 -lt $moves.Count; $i += 2) {
+            if ($moves[$i + 1].EndsWith($installed)) { $source = $moves[$i] -replace '^.*?\\\?\?\\' }
+          }
+          Write-Host "the DLL that stays: $source"
+          if ((Get-FileHash $source).Hash -ne (Get-FileHash text-service\target\release\OhageyTSF.dll).Hash) {
+            $moves | Where-Object { $_ -like "*Ohagey*" } | Write-Host
+            throw "the update left another OhageyTSF.dll"
+          }
 
       # おはぎーを読み込んでいるアプリは、止めたエンジンをすぐに起動し直す(決定 0033、
       # 2027-01-01)。その役をしながら入れる。次に、途中で止まったときにエンジンが
@@ -706,19 +528,9 @@ jobs:
       # 比べるなら同じジョブの中で測ること。
       - name: Conversion latency
         run: |
-          ./tsf/Ohagey/tools/build-and-run-latency.ps1 -BuildOnly
-          if ($LASTEXITCODE -ne 0) { throw "could not build the latency harness" }
           $env:OHAGEY_ENGINE_PATH = "$env:ProgramFiles\Ohagey\OhageyEngine.exe"
-          # C++ 版と Rust 版の通信を、同じエンジンで比べる。ランナーの速さは途中でも
-          # 変わるので、交互に2回ずつ。
-          foreach ($round in 1, 2) {
-            Write-Host "`n=== C++ ($round)"
-            tsf\Ohagey\tools\build\engine-latency.exe
-            if ($LASTEXITCODE -ne 0) { throw "could not measure" }
-            Write-Host "`n=== Rust ($round)"
-            tools-rust\latency.exe $env:OHAGEY_ENGINE_PATH
-            if ($LASTEXITCODE -ne 0) { throw "could not measure with the Rust client" }
-          }
+          text-service\target\release\ohagey-tools.exe latency
+          if ($LASTEXITCODE -ne 0) { throw "could not measure" }
 
       # 配色はアプリの起動時に決まるので、切り替えて開き直す。
       - name: Open the settings app in dark mode

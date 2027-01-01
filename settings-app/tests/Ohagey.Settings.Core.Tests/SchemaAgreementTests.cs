@@ -39,8 +39,8 @@ public class SchemaAgreementTests
         Assert.Equal("ZenzaiInferenceLimit", SettingsSchema.ZenzaiInferenceLimit);
         Assert.Equal("IdleTimeoutSeconds", SettingsSchema.IdleTimeoutSeconds);
         // Read by OhageyTSF.dll rather than by the engine, which makes this the
-        // one name here whose other implementation is a C++ string literal in
-        // OhageyLog.cpp. It is also listed in SettingsSchema.swift, which
+        // one name here whose other implementation is a string literal in
+        // text-service/client/src/log.rs. It is also listed in SettingsSchema.swift, which
         // nothing in Swift reads: that enum is the registry contract, and a
         // name only the DLL knows is a name someone reuses (decision 0033).
         Assert.Equal("DiagnosticLog", SettingsSchema.DiagnosticLog);
@@ -114,7 +114,7 @@ public class SchemaAgreementTests
     [Fact]
     public void TheDiagnosticLogPathIsWhereTheTextServiceWrites()
     {
-        // OhageyLog.cpp builds "%LOCALAPPDATA%\Ohagey\tsf.log" from
+        // text-service/client/src/log.rs builds "%LOCALAPPDATA%\Ohagey\tsf.log" from
         // FOLDERID_LocalAppData. Same directory as the learning data, which is
         // where the engine's own log goes too.
         Assert.Equal(Path.Combine(LearningData.DataDirectory, "tsf.log"), Diagnostics.LogPath);

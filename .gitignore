@@ -11,7 +11,7 @@ models/
 .swiftpm/
 # Package.resolved は再現性のため意図的に追跡対象(ignore しない)。
 
-# ── C++ / MSBuild (tsf/) ──
+# ── .NET / MSBuild (settings-app/, text-service/tools/tip-mode/) ──
 [Bb]in/
 [Oo]bj/
 [Dd]ebug/
@@ -39,15 +39,9 @@ backends/
 Output/
 *.iss.bak
 
-# ── SampleIME の一時 sparse clone (tsf/README.md の手順) ──
-_tmp-wcs/
-
 # ── エディタ / OS ──
 .vscode/
 .idea/
 *.swp
 .DS_Store
 Thumbs.db
-
-# ── tsf/ の開発用ハーネスのビルド出力 ──
-tsf/Ohagey/tools/build/

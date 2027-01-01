@@ -4,8 +4,22 @@ use crate::wire::{Malformed, Value, Writer, fields, text};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Request<'a> {
-    Convert { reading: &'a str, n_best: u32, preceding: &'a str },
-    Commit { reading: &'a str, text: &'a str, learn: bool },
+    Convert {
+        reading: &'a str,
+        n_best: u32,
+        preceding: &'a str,
+    },
+    Commit {
+        reading: &'a str,
+        text: &'a str,
+        learn: bool,
+    },
+    /// Adds a word to the user's dictionary (decision 0026).
+    Register {
+        reading: &'a str,
+        word: &'a str,
+        part_of_speech: &'a str,
+    },
     Ping,
 }
 
@@ -15,6 +29,7 @@ impl Request<'_> {
         match self {
             Self::Convert { .. } => 2,
             Self::Commit { .. } => 3,
+            Self::Register { .. } => 4,
             Self::Ping => 5,
         }
     }
@@ -32,6 +47,9 @@ impl Request<'_> {
             Self::Commit { reading, text, learn } => {
                 Writer::default().string(1, reading).string(2, text).bool(3, learn)
             }
+            Self::Register { reading, word, part_of_speech } => {
+                Writer::default().string(1, reading).string(2, word).string(3, part_of_speech)
+            }
             Self::Ping => Writer::default(),
         };
         Writer::default().uint32(1, id).message(self.kind(), body).finish()
@@ -39,8 +57,16 @@ impl Request<'_> {
 }
 
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct Candidate {
+    pub text: String,
+    /// The part of what was asked for that this converts: some candidates stop
+    /// before its end.
+    pub reading: String,
+}
+
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct Conversion {
-    pub candidates: Vec<String>,
+    pub candidates: Vec<Candidate>,
     /// False when the model is not installed and only the dictionary answered.
     pub zenzai_used: bool,
 }
@@ -49,9 +75,12 @@ pub struct Conversion {
 pub enum Reply {
     Converted(Conversion),
     Committed,
+    Registered,
     Pong {
         version: String,
         model_loaded: bool,
+        /// `Backend` in the schema. 0 would be one that it does not name.
+        backend: u64,
     },
     /// The engine answered and refused. The connection is still good
     /// (decision 0030).
@@ -86,6 +115,7 @@ pub fn decode(reply: &[u8], id: u32, request: &Request) -> Result<Reply, Malform
     match request {
         Request::Convert { .. } => decode_conversion(body).map(Reply::Converted),
         Request::Commit { .. } => Ok(Reply::Committed),
+        Request::Register { .. } => Ok(Reply::Registered),
         Request::Ping => decode_pong(body),
     }
 }
@@ -107,15 +137,7 @@ fn decode_conversion(body: &[u8]) -> Result<Conversion, Malformed> {
     let mut conversion = Conversion::default();
     for field in fields(body) {
         match field? {
-            (1, Value::Bytes(candidate)) => {
-                let mut surface = String::new();
-                for field in fields(candidate) {
-                    if let (1, Value::Bytes(bytes)) = field? {
-                        surface = text(bytes);
-                    }
-                }
-                conversion.candidates.push(surface);
-            }
+            (1, Value::Bytes(candidate)) => conversion.candidates.push(decode_candidate(candidate)?),
             (2, Value::Varint(value)) => conversion.zenzai_used = value != 0,
             _ => {}
         }
@@ -123,17 +145,31 @@ fn decode_conversion(body: &[u8]) -> Result<Conversion, Malformed> {
     Ok(conversion)
 }
 
+fn decode_candidate(body: &[u8]) -> Result<Candidate, Malformed> {
+    let mut candidate = Candidate::default();
+    for field in fields(body) {
+        match field? {
+            (1, Value::Bytes(bytes)) => candidate.text = text(bytes),
+            (2, Value::Bytes(bytes)) => candidate.reading = text(bytes),
+            _ => {}
+        }
+    }
+    Ok(candidate)
+}
+
 fn decode_pong(body: &[u8]) -> Result<Reply, Malformed> {
     let mut version = String::new();
     let mut model_loaded = false;
+    let mut backend = 0;
     for field in fields(body) {
         match field? {
             (1, Value::Bytes(bytes)) => version = text(bytes),
             (2, Value::Varint(value)) => model_loaded = value != 0,
+            (3, Value::Varint(value)) => backend = value,
             _ => {}
         }
     }
-    Ok(Reply::Pong { version, model_loaded })
+    Ok(Reply::Pong { version, model_loaded, backend })
 }
 
 #[cfg(test)]
@@ -156,18 +192,21 @@ mod tests {
         assert_eq!(with_context.encode(1), [8, 1, 0x12, 10, 0x0A, 1, b'a', 0x10, 1, 0x1A, 3, 0x0A, 1, b'b']);
         let commit = Request::Commit { reading: "a", text: "b", learn: true };
         assert_eq!(commit.encode(1), [8, 1, 0x1A, 8, 0x0A, 1, b'a', 0x12, 1, b'b', 0x18, 1]);
+        let register = Request::Register { reading: "a", word: "b", part_of_speech: "c" };
+        assert_eq!(register.encode(1), [8, 1, 0x22, 9, 0x0A, 1, b'a', 0x12, 1, b'b', 0x1A, 1, b'c']);
     }
 
     #[test]
     fn replies() {
-        let conversion = Conversion { candidates: vec!["亜".into(), "阿".into()], zenzai_used: true };
+        let candidates = ["亜", "阿"].map(|word| Candidate { text: word.into(), reading: "あ".into() });
+        let conversion = Conversion { candidates: candidates.into(), zenzai_used: true };
         assert_eq!(decode(&converted(7), 7, &CONVERT), Ok(Reply::Converted(conversion)));
 
-        let pong = Writer::default().string(1, "1.0").bool(2, true);
+        let pong = Writer::default().string(1, "1.0").bool(2, true).uint32(3, 2);
         let reply = Writer::default().uint32(1, 7).message(6, pong).finish();
         assert_eq!(
             decode(&reply, 7, &Request::Ping),
-            Ok(Reply::Pong { version: "1.0".into(), model_loaded: true })
+            Ok(Reply::Pong { version: "1.0".into(), model_loaded: true, backend: 2 })
         );
     }
 

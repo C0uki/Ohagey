@@ -27,6 +27,10 @@ RULE = "=" * 78
 # marked "emoji". SwiftyMarisa contains marisa-trie without its licence file.
 OTHERS = [
     ("Microsoft SampleIME (Windows-classic-samples)", "microsoft/Windows-classic-samples", "main"),
+    # The windows crates 0.101.0 and the standard library, in OhageyTSF.dll. Its
+    # other crates only take part in the build (text-service/Cargo.lock).
+    ("windows crates", "microsoft/windows-rs", "ac9f713f12ba61f08ad93636c7b5d602988b8320"),
+    ("Rust standard library", "rust-lang/rust", "1.101.0"),
     ("azooKey dictionary", "azooKey/azooKey_dictionary_storage", "main"),
     ("Mozc (emoji readings)", "google/mozc", "master"),
     ("Unicode emoji data and CLDR (emoji)", "unicode-org/cldr", "main"),
@@ -43,7 +47,7 @@ def github(path, *options):
 
 def is_licence(path):
     name = path.rsplit("/", 1)[-1]
-    return re.fullmatch(r"(licen[sc]e|copying|(third-party-)?notices?)(\.(txt|md))?", name, re.I)
+    return re.fullmatch(r"(licen[sc]e(-mit|-apache(-2\.0)?)?|copying|(third-party-)?notices?)(\.(txt|md))?", name, re.I)
 
 
 def from_github(name, repository, revision, nested):

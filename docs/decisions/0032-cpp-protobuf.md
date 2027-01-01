@@ -80,3 +80,9 @@ a known field with an unexpected type does not derail the rest ok
 
 エンジン側にも同じ問いを立ててある(`WireForwardCompatibilityTests`)。生成物なので
 構造上正しいが、**将来これを手書きに変える判断をしたときに性質が黙って落ちない**ように。
+
+## 2027-01-01 追記 — Rust に移した
+
+決定 0039 で C++ のコードは無くなった。**手書きにする判断はそのまま**で、場所は
+`text-service/core/src/protocol.rs`。上の未知フィールドと切り詰めの試験も、同じファイルの
+`cargo test` にある。

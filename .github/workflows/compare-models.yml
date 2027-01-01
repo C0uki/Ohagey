@@ -29,11 +29,6 @@ jobs:
     steps:
       - uses: actions/checkout@v4
 
-      - name: Set up MSVC (x64)
-        uses: ilammy/msvc-dev-cmd@v1
-        with:
-          arch: x64
-
       - name: Download the new model and the benchmark
         run: |
           foreach ($file in @(@($env:NEW_MODEL, "new.gguf", $env:NEW_SHA256), @($env:BENCHMARK, "items.json", $env:BENCHMARK_SHA256))) {
@@ -62,7 +57,7 @@ jobs:
           $installed = "$env:ProgramFiles\Ohagey"
           foreach ($round in "old", "new", "old-again") {
             Copy-Item "$($round -replace '-again').gguf" "$installed\models\ggml-model-Q5_K_M.gguf" -Force
-            python tools\compare-models.py measure "$installed\OhageyEngine.exe" "$round.json" items.json tsf\Ohagey\tools\eval-set.tsv
+            python tools\compare-models.py measure "$installed\OhageyEngine.exe" "$round.json" items.json text-service\tools\eval-set.tsv
             if ($LASTEXITCODE -ne 0) { throw "could not measure $round" }
           }
 
@@ -79,14 +74,11 @@ jobs:
         run: |
           $installed = "$env:ProgramFiles\Ohagey"
           $env:OHAGEY_ENGINE_PATH = "$installed\OhageyEngine.exe"
-          ./tsf/Ohagey/tools/build-and-run-latency.ps1 -BuildOnly
           foreach ($model in "old", "new") {
             Write-Host "`n═══ $model"
             Copy-Item "$model.gguf" "$installed\models\ggml-model-Q5_K_M.gguf" -Force
-            ./tsf/Ohagey/tools/build-and-run-context.ps1
-            Get-Process OhageyEngine -ErrorAction SilentlyContinue | Stop-Process -Force
-            Start-Sleep 1
-            tsf\Ohagey\tools\build\engine-latency.exe
+            ./text-service/tools/build-and-run-context.ps1
+            ./text-service/tools/build-and-run-latency.ps1
           }
           exit 0
 

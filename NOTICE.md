@@ -9,8 +9,13 @@
 ## Microsoft SampleIME
 - リポジトリ: https://github.com/microsoft/Windows-classic-samples/tree/main/Samples/IME
 - ライセンス: MIT(リポジトリ全体のライセンス表記に基づく。上流のLICENSEファイルを参照)
-- 用途: `tsf/SampleIME/`にvendoringし、TSF(Text Services Framework)実装のベースとして
-  大幅に改造して使用しています。
+- 用途: `text-service/`は、SampleIMEを改造したC++版をRustへ移植したものです(決定0039)。
+  SampleIMEのソースコードそのものは、もうこのリポジトリにはありません。
+
+## windows クレートと Rust の標準ライブラリ
+- リポジトリ: https://github.com/microsoft/windows-rs 、 https://github.com/rust-lang/rust
+- ライセンス: どちらも MIT または Apache-2.0
+- 用途: `text-service/`で作る`OhageyTSF.dll`に含まれます。
 
 ## AzooKeyKanaKanjiConverter
 - リポジトリ: https://github.com/azooKey/AzooKeyKanaKanjiConverter

@@ -12,7 +12,7 @@
 | コンポーネント | 状態 |
 |---|---|
 | `engine/` (Swift) | 動作。`swift test` で単体テストが回る。CI で debug / release とも建つ |
-| `tsf/` (C++) | 動作。実機で登録して日本語入力ができる。CI で MSBuild が回る |
+| `text-service/` (Rust) | 動作。実機で登録して日本語入力ができる。CI が建てて、インストールした物で実際に打つ(決定 0039) |
 | `settings-app/` (WinUI 3) | ロジック(Core のテスト)+ 5画面。実機で起動確認済み。**WinUI 本体は CI で建たない**(PRI 生成タスクが Visual Studio 側にしかない) |
 | `installer/` (Inno Setup) | 動作。実機でインストール確認済み。CI で `iscc` が回る(設定アプリの1行だけ除外) |
 
@@ -23,7 +23,7 @@
 > `iscc`、リリース資産の公開、出荷用コーパス、resume 後のサイズ、既定の見直し、
 > そして CI の `iscc`)。**着手前に、その項目が本当に残っているかコードで確かめること。**
 
-> **実行環境の前提**: 本プロジェクトは Windows 専用(TSF C++ / WinUI 3 / Swift-on-Windows)。
+> **実行環境の前提**: 本プロジェクトは Windows 専用(TSF / WinUI 3 / Swift-on-Windows)。
 > TSF の実登録・候補ウィンドウ描画・WinUI・インストーラ実行確認は Windows 実機が必須。
 > `.proto` 定義・CI YAML・ドキュメント・Swift ソースの一部は OS 非依存で先行できる。
 
@@ -32,7 +32,7 @@
 OS 非依存で完結し、後続実装の土台になるもの。
 
 - [x] `.gitignore` — モデル重み(`*.gguf` 等)・各言語のビルド成果物を除外。決定 0008/0009/0016 の機械的担保。
-- [x] `.github/workflows/ci.yml` — **5ジョブすべて稼働**: モデル誤コミットを弾く `no-committed-model`、`engine`(swift build/test + release)、`tsf`(MSBuild x64 + エクスポート確認)、`settings-app`(Core のテスト)、`installer`(`iscc`)。
+- [x] `.github/workflows/ci.yml` — **5ジョブすべて稼働**: モデル誤コミットを弾く `no-committed-model`、`engine`(swift build/test + release)、`text-service`(Rust のテストと DLL。以前は `tsf` の MSBuild)、`settings-app`(Core のテスト)、`installer`(`iscc`)。
 - [x] `engine/Sources/OhageyEngineProto/ohagey.proto` — IPC スキーマ初版(決定 0007)。
 - [x] `docs/roadmap.md` — 本ドキュメント。
 
@@ -1042,7 +1042,10 @@ alpha の話は、まず遅延を片付けてからでないと意味がない�
       ⚠️ **観測されたら作る**: 「このアプリで打てない」という具体的な報告が1件出た時点で、
       判断材料は揃う。そのとき必要なのは x86 ビルドを1本足すことだけである
 
-## フェーズ2 — TSF(C++ / Windows 実機必須)
+## フェーズ2 — TSF(Windows 実機必須)
+
+> **2027-01-01: C++ 版を Rust で作り直し、`tsf/` を削除した**(決定 0039)。以下は C++ 版を
+> 作ったときの記録で、ファイル名もそのまま残してある。今のコードは `text-service/` にある。
 
 - [x] `tsf/README.md` の手順で SampleIME を vendoring(決定 0002/0021)。
       取り込み元コミットを記録。Pinyin 辞書 1.5MB は取り込んでいない。

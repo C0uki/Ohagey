@@ -68,7 +68,8 @@ Code タブでは会話ひとつが**セッション**で、それぞれ独自�
 
 | 対象 | ツール | 備考 |
 |---|---|---|
-| **最初に入れる** | **Visual Studio 2022(「C++ によるデスクトップ開発」ワークロード)** | **TSF ヘッダ(`msctf.h` 等)に加え、cmake と MSVC コンパイラが同梱される。llama.cpp のビルドにも必要**(決定 0002/0003) |
+| **最初に入れる** | **Visual Studio 2022(「C++ によるデスクトップ開発」ワークロード)** | **cmake と MSVC コンパイラが同梱される。エンジンのリンクにも、Rust で DLL を建てるのにも必要** |
+| `text-service/` | [Rust](https://rustup.rs/)(`rustup`) | 版は `text-service/rust-toolchain.toml` が決め、`cargo` が自動で取ってくる(決定 0039) |
 | `engine/` | [Swift for Windows](https://www.swift.org/install/windows/) | **6.1 以上が必須**(`Package.swift` が package traits を使うため)。6.3.3 で動作確認 |
 | `engine/`(proto 生成) | `protoc` + `protoc-gen-swift` | 下記「Protobuf の生成」参照 |
 | `settings-app/`(ロジック・テスト) | **.NET SDK 8**(`winget install Microsoft.DotNet.SDK.8`) | 8.0.423 で動作確認。**ランタイムだけでは足りない** |
@@ -332,8 +333,9 @@ bash engine/Scripts/generate-proto.sh
 cd engine
 swift build -Xlinker -L..\backends
 
-# TSF（tsf/README.md の手順で SampleIME を vendoring した後）
-# msbuild tsf\Ohagey.sln /p:Configuration=Release /p:Platform=x64
+# テキストサービス（text-service/ の中で実行すること。設定はカレントディレクトリから探される）
+cd ..\text-service
+cargo build --locked --release
 
 # インストーラー
 # iscc installer\ohagey.iss
@@ -551,7 +553,7 @@ OhageyEngine: personalisation: no base language model installed — falling back
 OhageyEngine: personalisation: using the installed base language model
 ```
 
-個人化を主題にするハーネスは `tsf/Ohagey/tools/base-lm-status.ps1` で不在を検出する。
+個人化を主題にするハーネスは `text-service/tools/harness.ps1` の `Assert-BaseModel` で不在を検出する。
 
 変換品質は辞書のみとは明確に別物:
 
@@ -573,7 +575,7 @@ OhageyEngine: personalisation: using the installed base language model
 ### 2026-12-28 — 起動直後の読み込みと、絵文字辞書の解析を1回にした効果
 
 CI の同じランナーで、変更前と変更後を交互に2回ずつ測った(CPU 版、異なる読み50個、
-`tsf/Ohagey/tools/build-and-run-latency.ps1`)。単位は ms、1回目 / 2回目。
+`text-service/tools/build-and-run-latency.ps1`)。単位は ms、1回目 / 2回目。
 
 | | 変更前 | 変更後 |
 |---|---|---|
@@ -665,7 +667,7 @@ swift test  --scratch-path C:\swb\<短い名前>
 
 | `call to main actor-isolated initializer 'init()' in a synchronous actor-isolated context` | upstream の `KanaKanjiConverter` は `@MainActor` 隔離されたクラスで、別の `actor` からは所有できない | `ConversionService` を `actor` から `@MainActor final class` に変更 |
 | `lld-link: error: undefined symbol: llama_kv_cache_seq_rm` / `llama_kv_cache_seq_pos_max` | llama.cpp が新しすぎる。KV キャッシュ API がリネームされ旧名が削除された | llama.cpp を **`b4846`** に checkout して再ビルド(上記「バージョンは `b4846` に固定」参照) |
-| `lld-link: error: failed to write output 'OhageyEngine.exe': permission denied` | **エンジンが動いたまま**。`tsf/Ohagey/tools/` のハーネスは実行後にエンジンを残す(アイドルタイムアウトで自分で終わる設計・決定 0015)ので、その直後にエンジンを再ビルドすると実行ファイルを上書きできない | `Get-Process OhageyEngine \| Stop-Process -Force` してから再ビルド |
+| `lld-link: error: failed to write output 'OhageyEngine.exe': permission denied` | **エンジンが動いたまま**。エンジンは常駐する(決定 0015)ので、起動したままエンジンを再ビルドすると実行ファイルを上書きできない | `Get-Process OhageyEngine \| Stop-Process -Force` してから再ビルド |
 | `error: unable to attach DB: … "build.db": database is locked` | 同じ `--scratch-path` に対して `swift build` が2つ走っている。Debug と Release を続けて回したときに前のプロセスが残っていると起きる | 前のビルドの終了を待つ。残っていれば `swift`/`swift-frontend` を止める |
 | ハーネスが `LNK2019: 未解決の外部シンボル "void __cdecl Ohagey::Log(char const *,...)"` で建たない(`build-and-run*.ps1` の9本すべて) | 決定 0033 で `OhageyEngineClient.cpp` が 接続失敗をログに書くようになったとき、**ハーネスのソース一覧に `OhageyLog.cpp` が足されなかった**。DLL 本体は vcxproj 経由なので気づかない | 各スクリプトの `$sources` に `OhageyLog.cpp` を、`/link` に **`shell32.lib ole32.lib`** を足す(`SHGetKnownFolderPath` / `CoTaskMemFree`)。2026-08-28 に9本まとめて直した |
 

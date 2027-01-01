@@ -14,9 +14,9 @@ Windows向け日本語IME。azooKeyの変換エンジン(AzooKeyKanaKanjiConvert
 ## アーキテクチャ概要
 
 ```
-tsf/ (C++, 各アプリのプロセス内)  ──名前付きパイプ(Protobuf)──  engine/ (Swift, 単一の共有サーバープロセス)
+text-service/ (Rust, 各アプリのプロセス内) ──名前付きパイプ(Protobuf)──  engine/ (Swift, 単一の共有サーバープロセス)
      │                                                                  │
-     │ SEHでクラッシュを握りつぶす                          AzooKeyKanaKanjiConverter + Zenzai
+     │ SEHとcatch_unwindで守る                              AzooKeyKanaKanjiConverter + Zenzai
      │ DirectWrite/DirectCompositionでFluent Design描画        バックエンドはDLL差し替えで選択
      │                                                          オンデマンド起動・アイドルタイムアウト終了
      ▼
@@ -28,7 +28,7 @@ settings-app/ (WinUI 3) ──HKCU\Software\Ohagey(変更通知で自動反映)�
 ## 絶対に守ること
 
 - **完全オフライン動作**。インストール時のモデルダウンロード以外、一切の外部通信をしない(decision 0016)
-- **TSF DLL側は必ずSEHで例外を握りつぶす**。ホストアプリ(メモ帳、Chrome等)をクラッシュさせない(decision 0017)
+- **TSF DLL側は必ずSEHで例外を握りつぶす**(Rust の panic も `catch_unwind` で止める)。ホストアプリ(メモ帳、Chrome等)をクラッシュさせない(decision 0017 / 0039)
 - **x64のみ**対応。ARM64は範囲外(decision 0018)
 - **Zenzaiモデル(CC-BY-SA 4.0)はリポジトリにコミットしない**。実行時ダウンロードのみ(decision 0008/0009)
 - 名前付きパイプは**セッションID込みの命名**、**AppContainer/管理者権限プロセスからの接続を許可するACL**を必ず設定する(decision 0006)
@@ -64,7 +64,7 @@ clone した fork を指すと `.package(path:)` に切り替わる。
 | `engine/Sources/OhageyEngine/` | Swift | 実行可能ターゲット。パイプサーバー(WinSDK)、変換器ラッパー(C++ interop) |
 | `engine/Sources/OhageyEngineProto/` | Swift | `ohagey.proto` と、そこから生成する型 |
 | `engine/Tests/` | Swift (XCTest) | `OhageyEngineCore` の単体テスト |
-| `tsf/` | C++ (MSBuild) | TSF実装(SampleIMEをvendoring・改造)、候補ウィンドウ描画 |
+| `text-service/` | Rust (Cargo) | TSF実装、候補ウィンドウ描画、検査と計測の道具。入口は `text-service/README.md`(decision 0039) |
 | `settings-app/` | WinUI 3 (.NET) | バックエンド切替、学習データ管理、ユーザー辞書UI |
 | `installer/` | Inno Setup | インストーラー、モデルダウンロード呼び出し |
 | `docs/decisions/` | Markdown | 設計判断ログ |
@@ -73,6 +73,8 @@ clone した fork を指すと `.package(path:)` に切り替わる。
 
 **フェーズ1(エンジン)は動いている。フェーズ2(TSF)が実機で通った。**
 `settings-app/` も**実機で入口まで通った**(decision 0038)。
+TSF は **C++ から Rust に作り直した**(decision 0039)。**過去の決定とロードマップにある
+`tsf/` のパスは当時の記録**で、道具は同じ名前で `text-service/tools/` にある。
 
 ### 🎉 実機で日本語が打てる(2026-08-04)
 
@@ -134,7 +136,7 @@ clone した fork を指すと `.package(path:)` に切り替わる。
   (個人化オフ 2位→2位 / オン 2位→1位、評価セット 30/30)。
   開発時は `OHAGEY_BASE_LM_PATH` だが **debug ビルドでしか読まれない** —
   release で個人化を測ろうとして半日溶かした。個人化を主題にするハーネスは
-  `base-lm-status.ps1` で不在を検出して止まる
+  `harness.ps1` の `Assert-BaseModel` で不在を検出して止まる
 - **個人化は既定で有効**(2026-08-04 に反転)。追記11 がオフにした理由(30件中15〜18件を
   壊す)は、個人モデルをゼロから学習していたことの帰結で、resume 可能な base を
   出荷することで消えた。**base が resume 可能でなければ適用しないガードは残る**ので、
@@ -146,7 +148,7 @@ clone した fork を指すと `.package(path:)` に切り替わる。
   正解を失った — 個人化そのものと同じ壊れ方である。**いまは格子のコストのみ**なので、
   この設定を切っていても登録語が変換品質を落とすことはない(下記)。
 - ⚠️⚠️ **個人化を有効にすると変換品質が落ちる。着手前に必ず読むこと。**
-  正解が既知の32件の評価セット(`tsf/Ohagey/tools/eval-set.tsv`)で測ると、
+  正解が既知の32件の評価セット(`text-service/tools/eval-set.tsv`)で測ると、
   **1つの語句を40回確定しただけで無関係な30件中16〜18件が正解を失う**(α=1.0)。
   α=0.5 なら壊れるのは3件だが**目標も上がらない**。820行のコーパスを入れても
   18→16 でほぼ変わらない。**効いて壊れない設定は見つかっていない。**
@@ -205,7 +207,7 @@ clone した fork を指すと `.package(path:)` に切り替わる。
   末尾30文字を渡すようにした。同じ読みが文脈で割れるのは**5件中4件**、人が選ぶ語を
   当てたのは **10件中7件**(文脈なしは上限の5件)。
   **学習しないので壊す対象が無い** — 個人化とは別の機構である。
-  `tsf/Ohagey/tools/build-and-run-context.ps1`
+  `text-service/tools/build-and-run-context.ps1`
 
 - **ユーザー辞書の取り込みと書き出し**(decision 0036 の 2026-12-28 の追記)。
   設定アプリが Microsoft IME / Google 日本語入力のテキスト形式を読み書きする。
@@ -220,12 +222,12 @@ clone した fork を指すと `.package(path:)` に切り替わる。
   Zenzai を切れば1位。**登録語を個人 n-gram に通すのは取り消した** — 1語登録しただけで
   無関係な30件中18件が正解を失ったため(decision 0036 の追記)。
   ハーネスが守るのは「登録しても他が壊れないこと」。
-  `tsf/Ohagey/tools/build-and-run-userdict.ps1`
+  `text-service/tools/build-and-run-userdict.ps1`
 
 - **バックエンド選択**(decision 0028)。`backends\<name>\` の DLL 検索パス切り替えと、
   `tools/fetch-backends.ps1` による `azooKey/llama.cpp` のプレビルド取得。
 - **読み込めないバックエンドからの CPU フォールバック**(decision 0028)。
-  `tsf/Ohagey/tools/check-backend-fallback.ps1` で3ケース確認
+  `text-service/tools/check-backend-fallback.ps1` で3ケース確認
   (正常 / ディレクトリ無し / `llama.dll` はあるが依存が無い→126)。
   フォールバック後もそのまま Zenzai が変換できる。状態は
   `%LOCALAPPDATA%\Ohagey\backend-status.tsv` に記録し、設定アプリが表示する
@@ -235,7 +237,7 @@ clone した fork を指すと `.package(path:)` に切り替わる。
   (かなは ASCII ではない)。**バッファの1文字が画面の1文字**になるので、バックスペースは
   「最後の1つを落とす」で済む。⚠️ 末尾の孤立 `n` はバッファでは `n` のまま —
   ん を焼き込むと `hona` が ほな にならない。判定は `RomajiKana` の純粋な関数にあり、
-  `build-and-run-kana.ps1` で試験できる
+  `cargo test -p ohagey-core` で試験できる
 
 - **学習材料のテキスト取り込み**(decision 0037)。個人モデルの材料が「確定した語句」
   だけだと数千字で、引き算する相手の base は約42万字。設定アプリから**利用者が
@@ -245,7 +247,7 @@ clone した fork を指すと `.package(path:)` に切り替わる。
   (学習は 41µs/字、かつ**毎回の再学習で読み直される**)。超過は切り捨てず拒否。
   ✅ **壊さないことは出荷構成で実測した** — 1,074字 と **81,234字(上限の81%)**の
   どちらでも評価セットは **30/32 のまま、巻き添え0件**。
-  `tsf/Ohagey/tools/build-and-run-imported.ps1`。
+  `text-service/tools/build-and-run-imported.ps1`。
   ✅ **昇格も実測した**(2026-08-28)。`-Promotion` で `ふくをきる` の 服を切る が
   **2位→1位**、しかも評価セットは 30/32 のまま巻き添え0件。**確定は一度もしていない**ので、
   動かしたのは取り込んだテキスト以外にない(決定 0034 の取り違えがここでは起こせない)。
@@ -274,12 +276,12 @@ clone した fork を指すと `.package(path:)` に切り替わる。
 - **ワイヤ互換を試験してある**(decision 0032 の追記)。**更新のたびに必ず
   「新しいエンジン × 古い DLL」になる**(エンジンは即座、DLL は再起動待ち)。
   手書きの reader が未知フィールドを飛ばし、切り詰めと過大な長さ接頭辞を弾くことを
-  `build-and-run-wire.ps1` で9件確認
+  `text-service/core/src/protocol.rs` の試験で確認
 
 - **候補ウィンドウは候補と DPI に合わせて大きさが変わる**(decision 0012)。
   明・暗・ハイコントラスト × 100% / 150% の見本画像を CI が `candidate-preview` に残す。
   **描いた行とクリックの行は同じ計算を使う**ので、行の寸法を変えるなら
-  `CandidateRenderer` の側だけを変えること。
+  `text-service/dll/src/painter.rs` の側だけを変えること。
   ✅ 画面の下端でもはみ出さない(2026-12-29、利用者が実機で確認)。
   ⚠️ DPI の違うモニターをまたぐ動きは実機で未確認
 
@@ -312,7 +314,7 @@ clone した fork を指すと `.package(path:)` に切り替わる。
 
 - **CI が配布物と同じインストーラを組む**(decision 0033 の追記22 / 2026-12-28)。
   設定アプリの WinUI 本体も CI で建つ。成果物は `installer` ジョブの `ohagey-setup`。
-  自己検査(`kana-selftest` / `wire-selftest`)も走る。
+  それを入れて実際に打ち、公開した 0.0.1(C++ 版)からの更新も試す(decision 0039)。
   組んだものを**実際にインストールし、ビルドツリーを消してから変換させる**
   (`installer/check-installed.ps1`、decision 0033 の 2026-12-28 の追記)。
   🔴 **開発機で「インストールして動いた」は証拠にならない** — 辞書はビルドツリー、
@@ -369,6 +371,13 @@ swift test
 `LIB` はリンク時(`llama.lib`)、`PATH` は実行時(`llama.dll`)。**どちらか一方では足りない。**
 詳細は `docs/local-setup.md`。
 
+テキストサービスは `text-service/` の**中で**(設定がカレントディレクトリから探されるため):
+
+```bat
+cargo build --locked --workspace --release
+cargo test --locked --workspace
+```
+
 **取得元を `ggml-org/llama.cpp` に変えてはいけない。** 同じ `b4846` タグでも zenz の
 日本語 pre-tokenizer が無く、**リンクも起動も変換も通ったまま Zenzai だけが黙って
 無効になる**(決定 0034 で実際に踏んだ)。
@@ -376,7 +385,7 @@ swift test
 ## 未解決の課題(着手前に確認)
 
 - ~~パイプ ACL(SDDL)のセキュリティレビュー~~ → **完了(decision 0031)**。
-  ただし**フェーズ2の TSF クライアントには制約がある**: `CreateFileW` を
+  ただし**TSF クライアントには制約がある**: `CreateFileW` を
   `GENERIC_READ | GENERIC_WRITE` で呼ぶと AppContainer から接続できない。
   `FILE_READ_DATA | FILE_WRITE_DATA | FILE_READ_ATTRIBUTES | FILE_WRITE_ATTRIBUTES | SYNCHRONIZE`
   を明示すること
