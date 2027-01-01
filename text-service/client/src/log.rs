@@ -25,6 +25,7 @@ use crate::{module, registry};
 /// Past this the file starts again: the last lines are the interesting ones.
 const MAXIMUM_BYTES: u64 = 1 << 20;
 
+#[macro_export]
 macro_rules! log {
     ($($what:tt)*) => {
         if $crate::log::enabled() {
@@ -32,7 +33,7 @@ macro_rules! log {
         }
     };
 }
-pub(crate) use log;
+pub use log;
 
 pub fn enabled() -> bool {
     static ENABLED: OnceLock<bool> = OnceLock::new();

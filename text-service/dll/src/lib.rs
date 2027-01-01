@@ -8,23 +8,20 @@ mod appearance;
 mod attributes;
 mod bar;
 mod document;
-mod engine;
 mod guard;
 mod ids;
 mod list;
-mod log;
 mod mode;
-mod module;
 mod painter;
 mod popup;
 mod register;
-mod registry;
 mod service;
 mod surface;
 mod typing;
 
 use std::ffi::c_void;
 
+use ohagey_client::{engine, log, module, registry};
 use windows::Win32::Foundation::{
     CLASS_E_CLASSNOTAVAILABLE, CLASS_E_NOAGGREGATION, E_INVALIDARG, E_UNEXPECTED, S_FALSE, S_OK,
 };

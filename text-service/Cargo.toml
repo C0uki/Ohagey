@@ -2,7 +2,7 @@
 # well as that does; until then tsf/ is what ships.
 [workspace]
 resolver = "3"
-members = ["core", "dll"]
+members = ["core", "client", "dll", "tools"]
 
 [workspace.package]
 version = "0.0.1"

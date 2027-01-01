@@ -18,6 +18,7 @@ static LIVE: AtomicUsize = AtomicUsize::new(0);
 pub struct Alive(());
 
 impl Alive {
+    #[expect(clippy::new_without_default, reason = "one that nobody asked for would keep the DLL loaded")]
     pub fn new() -> Self {
         LIVE.fetch_add(1, Ordering::Relaxed);
         Self(())

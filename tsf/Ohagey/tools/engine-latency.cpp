@@ -56,6 +56,10 @@ namespace
 
     const int kColdRounds = 3;
 
+    // The round trip alone: what the client costs, without the conversion.
+    // The Rust version has the same row, to compare the two.
+    const int kPings = 1000;
+
     struct Group
     {
         const char* name;
@@ -294,6 +298,7 @@ int wmain()
     std::vector<std::vector<double>> warm;
     std::vector<double> all;
     std::vector<double> commits;
+    std::vector<double> pings;
     bool ranOut = false;
     {
         Engine engine;
@@ -345,6 +350,13 @@ int wmain()
                 }
             }
         }
+
+        for (int i = 0; i < kPings; ++i)
+        {
+            PingResult pong;
+            const double started = NowMs();
+            if (client.Ping(&pong) == CallResult::Ok) pings.push_back((NowMs() - started) * 1000);
+        }
     }
 
     RemoveTree(scratch);
@@ -361,6 +373,8 @@ int wmain()
     for (size_t g = 0; g < warm.size(); ++g) Report(WarmGroups()[g].name, warm[g]);
     Report("all", all);
     Report("commit", commits);
+    printf("\nthe round trip alone (microseconds)\n");
+    Report("ping", pings);
     if (ranOut) printf("  stopped early: this machine is too slow for the whole list\n");
 
     return 0;
