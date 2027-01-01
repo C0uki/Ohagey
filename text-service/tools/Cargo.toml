@@ -1,0 +1,19 @@
+[package]
+name = "ohagey-tools"
+description = "Measures and checks Ohagey from outside"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+publish.workspace = true
+
+# Not in src/bin: .gitignore leaves out every directory called bin.
+[[bin]]
+name = "latency"
+path = "src/latency.rs"
+
+[dependencies]
+ohagey-client = { path = "../client" }
+ohagey-core = { path = "../core" }
+
+[lints]
+workspace = true

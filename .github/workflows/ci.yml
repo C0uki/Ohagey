@@ -324,6 +324,12 @@ jobs:
           path: text-service/target/release/OhageyTSF.dll
           if-no-files-found: error
 
+      - uses: actions/upload-artifact@v4
+        with:
+          name: tools-rust
+          path: text-service/target/release/latency.exe
+          if-no-files-found: error
+
       # tsf ジョブの candidate-preview と同じ並びで、C++ 版と見比べるため。
       - uses: actions/upload-artifact@v4
         if: ${{ !cancelled() }}
@@ -476,6 +482,11 @@ jobs:
         with:
           name: tsf-rust
           path: tsf-rust
+
+      - uses: actions/download-artifact@v4
+        with:
+          name: tools-rust
+          path: tools-rust
 
       - name: Compile the installer
         env:
@@ -698,8 +709,16 @@ jobs:
           ./tsf/Ohagey/tools/build-and-run-latency.ps1 -BuildOnly
           if ($LASTEXITCODE -ne 0) { throw "could not build the latency harness" }
           $env:OHAGEY_ENGINE_PATH = "$env:ProgramFiles\Ohagey\OhageyEngine.exe"
-          tsf\Ohagey\tools\build\engine-latency.exe
-          if ($LASTEXITCODE -ne 0) { throw "could not measure" }
+          # C++ 版と Rust 版の通信を、同じエンジンで比べる。ランナーの速さは途中でも
+          # 変わるので、交互に2回ずつ。
+          foreach ($round in 1, 2) {
+            Write-Host "`n=== C++ ($round)"
+            tsf\Ohagey\tools\build\engine-latency.exe
+            if ($LASTEXITCODE -ne 0) { throw "could not measure" }
+            Write-Host "`n=== Rust ($round)"
+            tools-rust\latency.exe $env:OHAGEY_ENGINE_PATH
+            if ($LASTEXITCODE -ne 0) { throw "could not measure with the Rust client" }
+          }
 
       # 配色はアプリの起動時に決まるので、切り替えて開き直す。
       - name: Open the settings app in dark mode

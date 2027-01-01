@@ -69,17 +69,13 @@ impl Engine {
     /// Starts the engine if it is not running, so that it is listening by the
     /// time there is something to convert. Does not wait.
     pub fn warm_up(&self) {
-        let Ok(name) = pipe_name() else { return };
-        // SAFETY: a valid string.
-        let missing = unsafe {
-            !WaitNamedPipeW(&name, NMPWAIT_NOWAIT).as_bool() && GetLastError() == ERROR_FILE_NOT_FOUND
-        };
-        if missing {
+        if is_running().is_ok_and(|running| !running) {
             self.launch();
         }
     }
 
-    fn ask(&self, request: &Request) -> Option<Reply> {
+    /// `None` if there is no engine, or none that makes sense.
+    pub fn ask(&self, request: &Request) -> Option<Reply> {
         // An engine that has been replaced leaves a dead pipe behind, which is
         // only noticed by using it.
         let kept = self.pipe.take().and_then(|pipe| self.exchange(pipe, request));
@@ -135,6 +131,13 @@ impl Engine {
         // Not permitted in a Store application (decision 0031).
         start_engine().inspect_err(|error| log!("launch: {}", error.code())).is_ok()
     }
+}
+
+/// Whether an engine is listening, busy or not.
+pub fn is_running() -> windows::core::Result<bool> {
+    let name = pipe_name()?;
+    // SAFETY: a valid string.
+    Ok(unsafe { WaitNamedPipeW(&name, NMPWAIT_NOWAIT).as_bool() || GetLastError() != ERROR_FILE_NOT_FOUND })
 }
 
 fn is(error: &Error, code: u32) -> bool {
