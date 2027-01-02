@@ -26,6 +26,8 @@
     <WindowsPackageType>None</WindowsPackageType>
     <ApplicationManifest>app.manifest</ApplicationManifest>
     <AssemblyName>OhageySettings</AssemblyName>
+    <!-- Shown on the About page. Without it the SDK says 1.0.0. -->
+    <Version>0.0.2</Version>
     <RootNamespace>Ohagey.Settings</RootNamespace>
     <EnableMsixTooling>false</EnableMsixTooling>
     <!--

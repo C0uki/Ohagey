@@ -81,6 +81,19 @@ try {
     & $Tools roundtrip --leave-running | Tee-Object -Variable output | Out-Host
     Check ($LASTEXITCODE -eq 0) "the installed engine converts"
 
+    # Each part carries its own number, and the settings app once shipped with the
+    # one the SDK makes up. Three digits: the files have a fourth, always 0.
+    Write-Host "`nversions"
+    $uninstall = "HKLM:\SOFTWARE\Microsoft\Windows\CurrentVersion\Uninstall\{FA549B8C-7981-4ABE-A7CC-1F7DC99E15E7}_is1"
+    $version = (Get-ItemProperty $uninstall).DisplayVersion -replace ' .*'
+    Check ($version -match '^\d+\.\d+\.\d+$') "the installer says $version"
+    Check ([bool]($output -match "\b$([regex]::Escape($version))\b")) "the engine says the same"
+    foreach ($file in "OhageyTSF.dll", "OhageySettings.dll") {
+        $info = (Get-Item (Join-Path $InstallDir $file)).VersionInfo
+        $own = "$($info.FileMajorPart).$($info.FileMinorPart).$($info.FileBuildPart)"
+        Check ($own -eq $version) "$file says $own"
+    }
+
     Write-Host "`nloaded modules"
     $process = Get-Process OhageyEngine -ErrorAction SilentlyContinue | Where-Object { $_.Path -eq $engine }
     Check ($null -ne $process) "the engine is still running"

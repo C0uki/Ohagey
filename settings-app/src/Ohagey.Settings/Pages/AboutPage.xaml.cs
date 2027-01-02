@@ -17,7 +17,7 @@ public sealed partial class AboutPage : Page
         InitializeComponent();
 
         var version = Assembly.GetExecutingAssembly().GetName().Version;
-        VersionText.Text = $"バージョン {version?.ToString(3) ?? "0.0.1"}";
+        VersionText.Text = $"バージョン {version?.ToString(3)}";
 
         LoadDiagnostics();
     }
