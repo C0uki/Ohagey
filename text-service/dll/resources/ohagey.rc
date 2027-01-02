@@ -10,8 +10,8 @@
 30 ICON "latin-dark.ico"
 
 1 VERSIONINFO
-FILEVERSION 0,0,1,0
-PRODUCTVERSION 0,0,1,0
+FILEVERSION 0,0,2,0
+PRODUCTVERSION 0,0,2,0
 FILEFLAGSMASK 0x3fL
 FILEFLAGS 0x0L
 FILEOS 0x40004L
@@ -24,12 +24,12 @@ BEGIN
         BEGIN
             VALUE "CompanyName", "Ohagey Contributors"
             VALUE "FileDescription", "Ohagey Japanese IME text service"
-            VALUE "FileVersion", "0.0.1.0"
+            VALUE "FileVersion", "0.0.2.0"
             VALUE "InternalName", "OhageyTSF.dll"
             VALUE "LegalCopyright", "Copyright (c) 2026 Ohagey Contributors. MIT licensed."
             VALUE "OriginalFilename", "OhageyTSF.dll"
             VALUE "ProductName", "Ohagey"
-            VALUE "ProductVersion", "0.0.1.0"
+            VALUE "ProductVersion", "0.0.2.0"
         END
     END
     BLOCK "VarFileInfo"

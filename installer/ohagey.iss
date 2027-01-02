@@ -17,7 +17,7 @@
 ;                      same for every build between two releases.
 
 #define MyAppName "おはぎー"
-#define MyAppVersion "0.0.1"
+#define MyAppVersion "0.0.2"
 #ifndef Build
   #define Build ""
 #endif

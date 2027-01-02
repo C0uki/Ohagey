@@ -500,7 +500,7 @@ final class ConversionService {
 }
 
 enum OhageyEngineVersion {
-    static let string = "0.0.1"
+    static let string = "0.0.2"
 }
 
 // MARK: - Request handling

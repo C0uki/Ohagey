@@ -67,8 +67,6 @@ azooKey自体はiOS・macOSではすでに快適に動いています。Windows�
 [リリース](https://github.com/C0uki/Ohagey/releases/latest)から `ohagey-setup.exe` をダウンロードして開いてください。
 Windows 10 / 11 の 64 ビット版(x64)が必要です。
 
-リリース 0.0.1 のテキストサービスは C++ 版です。次のリリースから Rust 版になります。
-
 ## ライセンス
 
 おはぎー自体のソースコードは[MITライセンス](LICENSE)です(本文は国際的な法的正確性のため英語のまま掲載しています)。
